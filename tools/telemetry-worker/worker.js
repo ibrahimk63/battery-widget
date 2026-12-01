@@ -1,8 +1,39 @@
 /**
  * BatteryWidget Anonymous Telemetry Worker (Cloudflare Workers - Free Tier: 100k req/day)
- * Receives zero-PII USB HID hardware IDs from users who opt in, and forwards them
- * to your private Discord channel (and/or GitHub Issues).
+ * Receives zero-PII USB HID hardware IDs + HID collection fingerprints from users who opt in,
+ * and forwards them to your private Discord channel and GitHub repository_dispatch.
+ * Backward compatible with both v1.3.x (no collections) and v1.4.0+ payloads.
  */
+function sanitizeIds(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+    .slice(0, 8);
+}
+
+function normalizeCollections(rawCollections) {
+  if (!Array.isArray(rawCollections)) return [];
+  return rawCollections.slice(0, 6).map((col) => ({
+    usagePage: String(col?.UsagePageHex || col?.usagePageHex || col?.usagePage || "").slice(0, 8),
+    usage: String(col?.UsageHex || col?.usageHex || col?.usage || "").slice(0, 8),
+    maxIn: Number(col?.MaxIn ?? col?.maxIn ?? 0),
+    maxOut: Number(col?.MaxOut ?? col?.maxOut ?? 0),
+    maxFeat: Number(col?.MaxFeat ?? col?.maxFeat ?? 0),
+    inIds: sanitizeIds(col?.InReportIds || col?.inReportIds || col?.inIds),
+    outIds: sanitizeIds(col?.OutReportIds || col?.outReportIds || col?.outIds),
+    featIds: sanitizeIds(col?.FeatReportIds || col?.featReportIds || col?.featIds)
+  }));
+}
+
+function formatCollectionTag(col) {
+  const up = (col.usagePage || "0x0000").replace(/^0x/i, "");
+  const us = (col.usage || "0x0000").replace(/^0x/i, "");
+  const ids = [...new Set([...col.outIds, ...col.inIds, ...col.featIds])].slice(0, 4);
+  const idPart = ids.length > 0 ? ` ID:${ids.join(",")}` : "";
+  return `[${up}:${us} I:${col.maxIn}/O:${col.maxOut}/F:${col.maxFeat}${idPart}]`;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -14,7 +45,7 @@ export default {
 
     try {
       const text = await request.text();
-      if (!text || text.length > 16384) {
+      if (!text || text.length > 32768) {
         return new Response("Invalid payload size", { status: 400 });
       }
 
@@ -33,17 +64,29 @@ export default {
       const appVer = String(payload.AppVersion || payload.appVersion || "unknown").slice(0, 20);
       const detectedCount = Number(payload.DetectedDeviceCount ?? payload.detectedDeviceCount ?? 0);
 
-      const normalizedCandidates = candidates.map((c) => ({
-        vid: String(c.Vid || c.vid || "0x0000").slice(0, 8),
-        pid: String(c.Pid || c.pid || "0x0000").slice(0, 8),
-        productName: String(c.ProductName || c.productName || "Unknown").slice(0, 64),
-        maxIn: Number(c.MaxIn ?? c.maxIn ?? 0),
-        maxOut: Number(c.MaxOut ?? c.maxOut ?? 0),
-        maxFeat: Number(c.MaxFeat ?? c.maxFeat ?? 0)
-      }));
+      const normalizedCandidates = candidates.map((c) => {
+        const collections = normalizeCollections(c.Collections || c.collections);
+        const entry = {
+          vid: String(c.Vid || c.vid || "0x0000").slice(0, 8),
+          pid: String(c.Pid || c.pid || "0x0000").slice(0, 8),
+          productName: String(c.ProductName || c.productName || "Unknown").slice(0, 64),
+          maxIn: Number(c.MaxIn ?? c.maxIn ?? 0),
+          maxOut: Number(c.MaxOut ?? c.maxOut ?? 0),
+          maxFeat: Number(c.MaxFeat ?? c.maxFeat ?? 0)
+        };
+        if (collections.length > 0) {
+          entry.collections = collections;
+        }
+        return entry;
+      });
 
       const lines = normalizedCandidates.map((c) => {
-        return `• **${c.productName}** — \`${c.vid}:${c.pid}\` (In:${c.maxIn} Out:${c.maxOut} Feat:${c.maxFeat})`;
+        const base = `• **${c.productName}** — \`${c.vid}:${c.pid}\` (In:${c.maxIn} Out:${c.maxOut} Feat:${c.maxFeat})`;
+        if (!Array.isArray(c.collections) || c.collections.length === 0) {
+          return base;
+        }
+        const fp = c.collections.slice(0, 2).map(formatCollectionTag).join(" ");
+        return `${base} • \`${fp}\``;
       });
 
       const webhookUrl = typeof env.DISCORD_WEBHOOK_URL === "string" ? env.DISCORD_WEBHOOK_URL.trim() : "";
@@ -59,14 +102,14 @@ export default {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "user-agent": "BatteryWidget-Telemetry/1.2"
+          "user-agent": "BatteryWidget-Telemetry/1.4"
         },
         body: JSON.stringify({
           embeds: [
             {
               title: "BatteryWidget — Yeni Anonim Cihaz Raporu",
               color: 2278750,
-              description: lines.join("\n"),
+              description: lines.join("\n").slice(0, 4000),
               footer: { text: `v${appVer} • Algılanan cihaz sayısı: ${detectedCount}` },
               timestamp: new Date().toISOString()
             }
@@ -99,7 +142,7 @@ export default {
               "authorization": `Bearer ${ghToken}`,
               "accept": "application/vnd.github+json",
               "content-type": "application/json",
-              "user-agent": "BatteryWidget-Telemetry/1.2",
+              "user-agent": "BatteryWidget-Telemetry/1.4",
               "x-github-api-version": "2022-11-28"
             },
             body: JSON.stringify({

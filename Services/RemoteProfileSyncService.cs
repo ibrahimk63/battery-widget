@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -68,23 +69,51 @@ public static class RemoteProfileSyncService
         }
     }
 
+    public static RemoteProfilesDatabase SelectNewerDatabase(
+        RemoteProfilesDatabase? cached,
+        RemoteProfilesDatabase? embedded)
+    {
+        if (cached is null)
+            return embedded ?? new RemoteProfilesDatabase();
+        if (embedded is null)
+            return cached;
+
+        bool cachedParsed = DateTimeOffset.TryParse(
+            cached.UpdatedAt,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var cachedUtc);
+        bool embeddedParsed = DateTimeOffset.TryParse(
+            embedded.UpdatedAt,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var embeddedUtc);
+
+        if (cachedParsed && embeddedParsed)
+            return embeddedUtc > cachedUtc ? embedded : cached;
+        if (embeddedParsed)
+            return embedded;
+        if (cachedParsed)
+            return cached;
+
+        return embedded.Profiles.Count > cached.Profiles.Count ? embedded : cached;
+    }
+
     public static RemoteProfilesDatabase LoadCachedOrEmbeddedDatabase()
     {
+        RemoteProfilesDatabase? cached = null;
         try
         {
             if (File.Exists(LocalCachePath))
-            {
-                var cached = ParseDatabaseJson(File.ReadAllText(LocalCachePath));
-                if (cached is not null)
-                    return cached;
-            }
+                cached = ParseDatabaseJson(File.ReadAllText(LocalCachePath));
         }
         catch
         {
-            // Fall back to embedded baseline
+            // Ignore corrupt cache and fall back to embedded baseline
         }
 
-        return LoadEmbeddedBaselineDatabase() ?? new RemoteProfilesDatabase();
+        var embedded = LoadEmbeddedBaselineDatabase();
+        return SelectNewerDatabase(cached, embedded);
     }
 
     public static RemoteProfilesDatabase? LoadEmbeddedBaselineDatabase()

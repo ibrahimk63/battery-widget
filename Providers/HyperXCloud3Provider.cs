@@ -9,7 +9,7 @@ namespace BatteryWidget.Providers;
 /// 1) HyperX Cloud III S Wireless (HP/HyperX VID 0x03F0, PID 0x02CC / 0x06BE) via 64B Report 0x0C/0x0D protocol
 /// 2) HyperX Cloud III Wireless (HP/HyperX VID 0x03F0, PID 0x05B7 / 0x0FCC / 0x098D) via 62B Report 0x66 protocol
 /// </summary>
-public sealed class HyperXCloud3Provider : IBatteryProvider
+public sealed class HyperXCloud3Provider : IHidAwareBatteryProvider
 {
     public const int VendorId = 0x03F0;
     public static readonly int[] KnownProductIds = [0x05B7, 0x0FCC, 0x098D];
@@ -22,11 +22,16 @@ public sealed class HyperXCloud3Provider : IBatteryProvider
 
     public string ProviderName => "HyperX Cloud III / III S Wireless";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices(VendorId).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
-            var allVendorDevices = DeviceList.Local.GetHidDevices(VendorId).ToList();
+            var allVendorDevices = availableHidDevices.Where(d => d.VendorID == VendorId).ToList();
             if (allVendorDevices.Count == 0)
                 return [];
 
@@ -95,7 +100,9 @@ public sealed class HyperXCloud3Provider : IBatteryProvider
                             Connection = ConnectionKind.Wireless24Ghz,
                             BatteryPercent = pct.Value,
                             IsCharging = isCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = VendorId,
+                            ProductId = pid
                         });
                         continue;
                     }
@@ -121,7 +128,9 @@ public sealed class HyperXCloud3Provider : IBatteryProvider
                 Connection = ConnectionKind.Wireless24Ghz,
                 BatteryPercent = -1,
                 IsConnected = false,
-                StatusNote = "Uyku"
+                StatusNote = "Uyku",
+                VendorId = VendorId,
+                ProductId = pid
             });
         }
 
@@ -309,7 +318,9 @@ public sealed class HyperXCloud3Provider : IBatteryProvider
                 Connection = ConnectionKind.Wireless24Ghz,
                 BatteryPercent = -1,
                 IsConnected = false,
-                StatusNote = "Uyku"
+                StatusNote = "Uyku",
+                VendorId = ordered[0].VendorID,
+                ProductId = ordered[0].ProductID
             });
         }
 
@@ -372,7 +383,9 @@ public sealed class HyperXCloud3Provider : IBatteryProvider
                             Connection = ConnectionKind.Wireless24Ghz,
                             BatteryPercent = parsed.Value.Percent,
                             IsCharging = isCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = device.VendorID,
+                            ProductId = device.ProductID
                         };
                     }
                 }

@@ -7,20 +7,25 @@ namespace BatteryWidget.Providers;
 /// Reads battery percentage and charging status from Razer wireless mice, keyboards, and headsets
 /// (VID 0x1532) using the 90-byte Razer Feature Report protocol with Synapse-safe command matching.
 /// </summary>
-public sealed class RazerBatteryProvider : IBatteryProvider
+public sealed class RazerBatteryProvider : IHidAwareBatteryProvider
 {
     public const int RazerVendorId = 0x1532;
     private static readonly byte[] CandidateTransactionIds = [0x1F, 0x3F, 0xFF];
 
     public string ProviderName => "Razer Wireless HID";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices(RazerVendorId).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices(RazerVendorId)
-                .Where(d => d.GetMaxFeatureReportLength() >= 90)
+            var devices = availableHidDevices
+                .Where(d => d.VendorID == RazerVendorId && d.GetMaxFeatureReportLength() >= 90)
                 .OrderByDescending(IsPreferredCollection)
                 .ToList();
 
@@ -117,7 +122,9 @@ public sealed class RazerBatteryProvider : IBatteryProvider
                     Connection = ConnectionKind.Wireless24Ghz,
                     BatteryPercent = pct.Value,
                     IsCharging = isCharging,
-                    IsConnected = true
+                    IsConnected = true,
+                    VendorId = RazerVendorId,
+                    ProductId = device.ProductID
                 };
             }
         }

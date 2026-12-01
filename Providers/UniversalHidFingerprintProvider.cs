@@ -9,9 +9,8 @@ namespace BatteryWidget.Providers;
 /// Detects devices by HID Report Descriptor structure regardless of brand:
 /// - Strategy A: Rapoo / 8K wireless mice (Input Report ID 0x07, >= 19 bytes)
 /// - Strategy B: Standard HID Battery Input Reports (Usage 0x06/0x20, 0x85/0x65, 0x85/0x66)
-/// - Strategy C: Hechi / PAW3950 8K wireless mice (Report ID 0x0B, 64B Output/Input)
 /// </summary>
-public sealed class UniversalHidFingerprintProvider : IBatteryProvider
+public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
 {
     private const uint UsageBatteryStrength = 0x00060020;
     private const uint UsageAbsoluteSoc = 0x00850065;
@@ -21,8 +20,7 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
     {
         None,
         Rapoo8KInput07,
-        StandardInputBattery,
-        Hechi8KReport0B
+        StandardInputBattery
     }
 
     private sealed record CachedFingerprint(
@@ -40,12 +38,17 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
 
     public string ProviderName => "Evrensel HID Parmak İzi Motoru";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList();
+            var devices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
 
             var activePaths = new HashSet<string>(devices.Select(d => d.DevicePath), StringComparer.OrdinalIgnoreCase);
             foreach (var key in _cache.Keys)
@@ -72,7 +75,6 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
                 {
                     FingerprintKind.Rapoo8KInput07 => PollRapoo8K(device, fp),
                     FingerprintKind.StandardInputBattery => PollStandardInputBattery(device, fp),
-                    FingerprintKind.Hechi8KReport0B => PollHechi8K(device, fp),
                     _ => null
                 };
 
@@ -102,12 +104,6 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
             if (inLen >= 19 && desc.InputReports.Any(r => r.ReportID == 0x07 && r.Length >= 19))
             {
                 return new CachedFingerprint(FingerprintKind.Rapoo8KInput07, 0x07, inLen, outLen, 8, 0, 0xFF, 0, 100);
-            }
-
-            // Strategy C: Hechi / PAW3950 8K mouse (Report ID 0x0B, >= 32B Output/Input)
-            if (outLen >= 32 && inLen >= 32 && desc.OutputReports.Any(r => r.ReportID == 0x0B))
-            {
-                return new CachedFingerprint(FingerprintKind.Hechi8KReport0B, 0x0B, inLen, outLen, 0, 0, 0xFF, 0, 100);
             }
 
             // Strategy B: Standard HID Battery usage inside an Input Report
@@ -183,7 +179,9 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
                             Connection = ConnectionKind.Wireless24Ghz,
                             BatteryPercent = parsed.Value.Percent,
                             IsCharging = parsed.Value.IsCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = device.VendorID,
+                            ProductId = device.ProductID
                         };
                     }
                 }
@@ -192,55 +190,6 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
         catch
         {
             // Ignore read timeout
-        }
-
-        return null;
-    }
-
-    private static DeviceBatteryInfo? PollHechi8K(HidDevice device, CachedFingerprint fp)
-    {
-        try
-        {
-            if (!device.TryOpen(out var stream))
-                return null;
-
-            using (stream)
-            {
-                stream.ReadTimeout = 250;
-                stream.WriteTimeout = 250;
-                var req = new byte[fp.OutputLength];
-                req[0] = 0x0B;
-                req[1] = 0x03; // Hechi battery query
-                stream.Write(req, 0, req.Length);
-
-                var resp = new byte[fp.InputLength];
-                for (int i = 0; i < 3; i++)
-                {
-                    int read = stream.Read(resp, 0, resp.Length);
-                    if (read < 6)
-                        break;
-
-                    if (resp[0] == 0x0B && resp[3] is >= 1 and <= 100)
-                    {
-                        bool chg = resp[4] == 1;
-                        string name = TryGetProductName(device) ?? $"8K Kablosuz Fare ({device.VendorID:X4}:{device.ProductID:X4})";
-                        return new DeviceBatteryInfo
-                        {
-                            Id = $"fp-hechi8k-{device.VendorID:X4}-{device.ProductID:X4}",
-                            Name = name,
-                            Category = DeviceCategory.Mouse,
-                            Connection = ConnectionKind.Wireless24Ghz,
-                            BatteryPercent = resp[3],
-                            IsCharging = chg,
-                            IsConnected = true
-                        };
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Ignore timeout
         }
 
         return null;
@@ -283,7 +232,9 @@ public sealed class UniversalHidFingerprintProvider : IBatteryProvider
                         Connection = ConnectionKind.Wireless24Ghz,
                         BatteryPercent = pct,
                         IsCharging = false,
-                        IsConnected = true
+                        IsConnected = true,
+                        VendorId = device.VendorID,
+                        ProductId = device.ProductID
                     };
                 }
             }

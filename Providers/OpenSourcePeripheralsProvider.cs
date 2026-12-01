@@ -13,7 +13,7 @@ namespace BatteryWidget.Providers;
 /// - ASUS ROG Wireless (VID 0x0B05)
 /// - Roccat Wireless (VID 0x1E7D)
 /// </summary>
-public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
+public sealed class OpenSourcePeripheralsProvider : IHidAwareBatteryProvider
 {
     public const int CorsairVendorId = 0x1B1C;
     public const int KingstonHyperXVendorId = 0x0951;
@@ -44,12 +44,17 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
 
     public string ProviderName => "Açık Kaynak Cihaz Paketi (Corsair, HyperX, Pulsar, Ajazz, ASUS, Roccat)";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList();
+            var devices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
 
             var activePaths = new HashSet<string>(devices.Select(d => d.DevicePath), StringComparer.OrdinalIgnoreCase);
             foreach (var key in _cache.Keys)
@@ -181,7 +186,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                     if (TryWriteAndRead(stream, q, ep.OutLen, ep.InLen, ParseCorsairBatteryResponse) is { } parsed)
                     {
                         string name = TryGetProductName(device) ?? $"Corsair Kablosuz ({device.ProductID:X4})";
-                        return BuildInfo($"corsair-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
+                        return BuildInfo(device, $"corsair-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
                     }
                 }
             }
@@ -214,7 +219,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                     if (TryWriteAndRead(stream, q, ep.OutLen, ep.InLen, ParseHyperXExtendedResponse) is { } parsed)
                     {
                         string name = TryGetProductName(device) ?? $"HyperX Kablosuz ({device.ProductID:X4})";
-                        return BuildInfo($"hyperx-ext-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Headset, parsed);
+                        return BuildInfo(device, $"hyperx-ext-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Headset, parsed);
                     }
                 }
             }
@@ -250,7 +255,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                 if (read > 0 && ParsePulsarBatteryResponse(resp.AsSpan(0, read)) is { } parsed)
                 {
                     string name = TryGetProductName(device) ?? $"Pulsar / Scyrox ({device.VendorID:X4}:{device.ProductID:X4})";
-                    return BuildInfo($"pulsar-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Mouse, parsed);
+                    return BuildInfo(device, $"pulsar-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Mouse, parsed);
                 }
             }
         }
@@ -300,7 +305,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                 if (ParseAjazzBatteryResponse(resp) is { } parsed)
                 {
                     string name = TryGetProductName(device) ?? $"Ajazz ({device.VendorID:X4}:{device.ProductID:X4})";
-                    return BuildInfo($"ajazz-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Mouse, parsed);
+                    return BuildInfo(device, $"ajazz-{device.VendorID:X4}-{device.ProductID:X4}", name, DeviceCategory.Mouse, parsed);
                 }
             }
         }
@@ -323,7 +328,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                 if (TryWriteAndRead(stream, [0x12, 0x07], ep.OutLen, ep.InLen, ParseAsusRogBatteryResponse) is { } parsed)
                 {
                     string name = TryGetProductName(device) ?? $"ASUS ROG ({device.ProductID:X4})";
-                    return BuildInfo($"asus-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
+                    return BuildInfo(device, $"asus-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
                 }
             }
         }
@@ -346,7 +351,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                 if (TryWriteAndRead(stream, [0xFF, 0x02], ep.OutLen, ep.InLen, ParseRoccatBatteryResponse) is { } parsed)
                 {
                     string name = TryGetProductName(device) ?? $"Roccat Kablosuz ({device.ProductID:X4})";
-                    return BuildInfo($"roccat-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
+                    return BuildInfo(device, $"roccat-{device.ProductID:X4}", name, GuessCategoryOrDefault(name, DeviceCategory.Headset), parsed);
                 }
             }
         }
@@ -397,7 +402,9 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                             Connection = isWired ? ConnectionKind.UsbWired : ConnectionKind.Wireless24Ghz,
                             BatteryPercent = parsed.Value.Percent,
                             IsCharging = parsed.Value.IsCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = device.VendorID,
+                            ProductId = device.ProductID
                         };
                     }
                 }
@@ -624,7 +631,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
         return (data[8], data[9] == 0x02);
     }
 
-    private static DeviceBatteryInfo BuildInfo(string id, string name, DeviceCategory cat, (int Percent, bool IsCharging) parsed)
+    private static DeviceBatteryInfo BuildInfo(HidDevice device, string id, string name, DeviceCategory cat, (int Percent, bool IsCharging) parsed)
     {
         return new DeviceBatteryInfo
         {
@@ -634,7 +641,9 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
             Connection = ConnectionKind.Wireless24Ghz,
             BatteryPercent = parsed.Percent,
             IsCharging = parsed.IsCharging,
-            IsConnected = true
+            IsConnected = true,
+            VendorId = device.VendorID,
+            ProductId = device.ProductID
         };
     }
 

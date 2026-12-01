@@ -355,6 +355,16 @@ jobs:
                 ? item.evidenceUrls.map((u) => `- ${u}`)
                 : ['- Doğrudan eşleşen açık kaynak kaydı bulunamadı'];
               const aiLine = item.aiSummary ? `\n- **AI Değerlendirmesi:** ${item.aiSummary}` : '';
+              const collectionSection = Array.isArray(item.collections) && item.collections.length > 0
+                ? [
+                    '',
+                    '### HID Koleksiyon Parmak İzi',
+                    ...item.collections.map((c) =>
+                      `- \`${c.usagePage || '0x0000'}:${c.usage || '0x0000'}\` — In:${c.maxIn ?? 0} Out:${c.maxOut ?? 0} Feat:${c.maxFeat ?? 0} ` +
+                      `(InIDs:[${(c.inIds || []).join(',')}], OutIDs:[${(c.outIds || []).join(',')}], FeatIDs:[${(c.featIds || []).join(',')}])`
+                    )
+                  ]
+                : [];
 
               const body = [
                 '## Anonim Cihaz Raporu',
@@ -365,6 +375,7 @@ jobs:
                 `- **USB IDs Üretici:** ${vendorLine}`,
                 `- **USB IDs Model:** ${deviceLine}`,
                 `- **Bildirim Sayısı:** 1${aiLine}`,
+                ...collectionSection,
                 '',
                 '### Bulunan Açık Kaynak İpuçları',
                 ...ossHits,

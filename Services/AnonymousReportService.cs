@@ -8,13 +8,28 @@ using HidSharp;
 
 namespace BatteryWidget.Services;
 
+public sealed record HidCollectionSummary(
+    string? UsagePageHex,
+    string? UsageHex,
+    int MaxIn,
+    int MaxOut,
+    int MaxFeat,
+    List<int> InReportIds,
+    List<int> OutReportIds,
+    List<int> FeatReportIds);
+
 public sealed record HidDeviceSnapshot(
     int VendorId,
     int ProductId,
     string ProductName,
     int MaxIn,
     int MaxOut,
-    int MaxFeat);
+    int MaxFeat,
+    string? UsagePageHex = null,
+    string? UsageHex = null,
+    IReadOnlyList<int>? InReportIds = null,
+    IReadOnlyList<int>? OutReportIds = null,
+    IReadOnlyList<int>? FeatReportIds = null);
 
 public sealed record UnknownHidCandidate(
     string Vid,
@@ -22,7 +37,8 @@ public sealed record UnknownHidCandidate(
     string ProductName,
     int MaxIn,
     int MaxOut,
-    int MaxFeat);
+    int MaxFeat,
+    List<HidCollectionSummary>? Collections = null);
 
 public sealed record AnonymousReportPayload(
     string AppVersion,
@@ -32,8 +48,8 @@ public sealed record AnonymousReportPayload(
     List<UnknownHidCandidate> UnknownHidCandidates);
 
 /// <summary>
-/// Builds strictly PII-free anonymous hardware summaries (only unmatched vendor HID VID:PID + packet lengths)
-/// and submits them when the user opts in or triggers a one-click report.
+/// Builds strictly PII-free anonymous hardware summaries (unmatched vendor HID VID:PID,
+/// report lengths, usage pages, and report IDs) and submits them when the user opts in.
 /// </summary>
 public static class AnonymousReportService
 {
@@ -47,7 +63,7 @@ public static class AnonymousReportService
         IReadOnlyList<HidDeviceProfile>? knownProfiles = null)
     {
         string version = string.IsNullOrWhiteSpace(appVersion)
-            ? (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0")
+            ? (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.4.0")
             : appVersion;
 
         IEnumerable<HidDeviceSnapshot> source = snapshots ?? EnumerateVendorHidSnapshots();
@@ -59,29 +75,52 @@ public static class AnonymousReportService
             .ToList();
 
         var unknownCandidates = source
-            .Where(s => s.VendorId > 0 && (s.MaxOut >= 8 || s.MaxFeat >= 8))
+            .Where(s => s.VendorId > 0 && IsRelevantCollection(s))
             .GroupBy(s => (s.VendorId, s.ProductId))
             .Where(g =>
             {
                 var firstName = g.First().ProductName;
                 if (IsNonBatterySystemDevice(g.Key.VendorId, g.Key.ProductId, firstName))
                     return false;
-                if (IsAlreadyDetected(g.Key.VendorId, g.Key.ProductId, firstName, detectedTokens))
+                if (IsAlreadyDetected(g.Key.VendorId, g.Key.ProductId, firstName, activeDevices, detectedTokens))
                     return false;
-                if (IsCoveredBySiblingProfile(g.Key.VendorId, g.Key.ProductId, profiles, detectedTokens))
+                if (IsCoveredBySiblingProfile(g.Key.VendorId, g.Key.ProductId, profiles, activeDevices, detectedTokens))
                     return false;
                 return true;
             })
             .Select(g =>
             {
-                var best = g.OrderByDescending(x => x.MaxOut).ThenByDescending(x => x.MaxFeat).First();
+                var best = g
+                    .OrderByDescending(x => x.MaxOut)
+                    .ThenByDescending(x => x.MaxFeat)
+                    .ThenByDescending(x => x.MaxIn)
+                    .First();
+
+                var collections = g
+                    .Select(s => new HidCollectionSummary(
+                        s.UsagePageHex,
+                        s.UsageHex,
+                        s.MaxIn,
+                        s.MaxOut,
+                        s.MaxFeat,
+                        s.InReportIds?.Take(8).ToList() ?? [],
+                        s.OutReportIds?.Take(8).ToList() ?? [],
+                        s.FeatReportIds?.Take(8).ToList() ?? []))
+                    .GroupBy(c => (c.UsagePageHex, c.UsageHex, c.MaxIn, c.MaxOut, c.MaxFeat))
+                    .Select(cg => cg.First())
+                    .OrderByDescending(c => IsStatusOrVendorUsagePage(c.UsagePageHex) ? 1 : 0)
+                    .ThenByDescending(c => c.MaxOut + c.MaxFeat + c.MaxIn)
+                    .Take(6)
+                    .ToList();
+
                 return new UnknownHidCandidate(
                     $"0x{g.Key.VendorId:X4}",
                     $"0x{g.Key.ProductId:X4}",
                     SanitizeProductName(best.ProductName),
                     best.MaxIn,
                     best.MaxOut,
-                    best.MaxFeat);
+                    best.MaxFeat,
+                    collections.Count > 0 ? collections : null);
             })
             .OrderBy(c => c.Vid)
             .ThenBy(c => c.Pid)
@@ -101,6 +140,26 @@ public static class AnonymousReportService
             activeDevices.Count(d => d.IsConnected),
             categories,
             unknownCandidates);
+    }
+
+    public static bool IsRelevantCollection(HidDeviceSnapshot s)
+    {
+        if (s.MaxOut >= 8 || s.MaxFeat >= 8)
+            return true;
+
+        return s.MaxIn >= 8 && IsStatusOrVendorUsagePage(s.UsagePageHex);
+    }
+
+    private static bool IsStatusOrVendorUsagePage(string? usagePageHex)
+    {
+        if (string.IsNullOrWhiteSpace(usagePageHex))
+            return false;
+
+        string clean = usagePageHex.Trim().Replace("0x", "", StringComparison.OrdinalIgnoreCase);
+        if (!int.TryParse(clean, System.Globalization.NumberStyles.HexNumber, null, out int up))
+            return false;
+
+        return up >= 0xFF00 || up is 0x000A or 0x01C0;
     }
 
     public static string SerializePayloadPretty(AnonymousReportPayload payload) =>
@@ -180,18 +239,26 @@ public static class AnonymousReportService
         }
     }
 
-    private static bool IsAlreadyDetected(int vid, int pid, string productName, IReadOnlyList<string> detectedTokens)
+    private static bool IsAlreadyDetected(
+        int vid,
+        int pid,
+        string productName,
+        IReadOnlyList<DeviceBatteryInfo> activeDevices,
+        IReadOnlyList<string> detectedTokens)
     {
-        string vidHex = $"{vid:X4}";
-        string pidHex = $"{pid:X4}";
-        string combined = $"{vidHex}-{pidHex}";
-        string combinedColon = $"{vidHex}:{pidHex}";
+        foreach (var dev in activeDevices)
+        {
+            if (HidBusCoordinator.ExtractHardwarePairs(dev).Any(p => p.Vid == vid && p.Pid == pid))
+                return true;
+        }
+
+        string combined = $"{vid:X4}-{pid:X4}";
+        string combinedColon = $"{vid:X4}:{pid:X4}";
 
         foreach (var token in detectedTokens)
         {
             if (token.Contains(combined, StringComparison.OrdinalIgnoreCase) ||
-                token.Contains(combinedColon, StringComparison.OrdinalIgnoreCase) ||
-                token.Contains(pidHex, StringComparison.OrdinalIgnoreCase))
+                token.Contains(combinedColon, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -209,24 +276,49 @@ public static class AnonymousReportService
 
     public static bool IsNonBatterySystemDevice(int vendorId, int productId, string? productName)
     {
-        _ = productId;
         if (vendorId is 0x00FF or 0x048D)
             return true;
 
-        if (string.IsNullOrWhiteSpace(productName))
+        if (vendorId == 0x1532 && productId == 0x006E)
+            return true;
+
+        string name = productName ?? string.Empty;
+
+        if (vendorId == 0x30FA &&
+            !name.Contains("wireless", StringComparison.OrdinalIgnoreCase) &&
+            !name.Contains("2.4g", StringComparison.OrdinalIgnoreCase) &&
+            !name.Contains("receiver", StringComparison.OrdinalIgnoreCase) &&
+            !name.Contains("dongle", StringComparison.OrdinalIgnoreCase) &&
+            !name.Contains("bluetooth", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
             return false;
 
-        return productName.Contains("Virtual Multitouch", StringComparison.OrdinalIgnoreCase) ||
-               productName.Contains("Virtual HID", StringComparison.OrdinalIgnoreCase) ||
-               productName.Contains("ITE Device", StringComparison.OrdinalIgnoreCase) ||
-               productName.Contains("MYSTIC LIGHT", StringComparison.OrdinalIgnoreCase) ||
-               productName.Contains("AURA LED", StringComparison.OrdinalIgnoreCase);
+        return name.Contains("Virtual Multitouch", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Virtual HID", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("ITE Device", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("MYSTIC LIGHT", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("AURA LED", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("HIDI2C", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("I2C HID", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Precision Touchpad", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("ELAN Touchpad", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Synaptics", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("ASUS AURA", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("GIGABYTE RGB", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("NZXT Hue", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Lighting Node", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("DeathAdder Essential", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsCoveredBySiblingProfile(
         int vid,
         int pid,
         IReadOnlyList<HidDeviceProfile> profiles,
+        IReadOnlyList<DeviceBatteryInfo> activeDevices,
         IReadOnlyList<string> detectedTokens)
     {
         foreach (var profile in profiles)
@@ -246,7 +338,7 @@ public static class AnonymousReportService
 
             foreach (int siblingPid in pids)
             {
-                if (IsAlreadyDetected(vid, siblingPid, string.Empty, detectedTokens))
+                if (IsAlreadyDetected(vid, siblingPid, string.Empty, activeDevices, detectedTokens))
                     return true;
             }
         }
@@ -262,9 +354,52 @@ public static class AnonymousReportService
             if (d.VendorID <= 0)
                 continue;
 
+            int maxIn = d.GetMaxInputReportLength();
             int maxOut = d.GetMaxOutputReportLength();
             int maxFeat = d.GetMaxFeatureReportLength();
-            if (maxOut < 8 && maxFeat < 8)
+
+            string? usagePageHex = null;
+            string? usageHex = null;
+            List<int>? inIds = null;
+            List<int>? outIds = null;
+            List<int>? featIds = null;
+
+            try
+            {
+                var desc = d.GetReportDescriptor();
+                var usages = desc.DeviceItems
+                    .SelectMany(di => di.Usages.GetAllValues())
+                    .Distinct()
+                    .ToList();
+
+                if (usages.Count > 0)
+                {
+                    uint preferred = usages
+                        .OrderByDescending(u =>
+                        {
+                            int page = (int)(u >> 16);
+                            return page >= 0xFF00 ? 2 : (page is 0x000A or 0x01C0 ? 1 : 0);
+                        })
+                        .First();
+
+                    usagePageHex = $"0x{(preferred >> 16) & 0xFFFF:X4}";
+                    usageHex = $"0x{preferred & 0xFFFF:X4}";
+                }
+
+                inIds = desc.InputReports.Select(r => (int)r.ReportID).Where(id => id >= 0).Distinct().OrderBy(id => id).Take(8).ToList();
+                outIds = desc.OutputReports.Select(r => (int)r.ReportID).Where(id => id >= 0).Distinct().OrderBy(id => id).Take(8).ToList();
+                featIds = desc.FeatureReports.Select(r => (int)r.ReportID).Where(id => id >= 0).Distinct().OrderBy(id => id).Take(8).ToList();
+            }
+            catch
+            {
+                // Keep descriptor fields null if unreadable
+            }
+
+            var snapshotProbe = new HidDeviceSnapshot(
+                d.VendorID, d.ProductID, string.Empty, maxIn, maxOut, maxFeat,
+                usagePageHex, usageHex, inIds, outIds, featIds);
+
+            if (!IsRelevantCollection(snapshotProbe))
                 continue;
 
             string name = "Bilinmeyen Aygıt";
@@ -276,13 +411,7 @@ public static class AnonymousReportService
             }
             catch { /* ignore */ }
 
-            list.Add(new HidDeviceSnapshot(
-                d.VendorID,
-                d.ProductID,
-                name,
-                d.GetMaxInputReportLength(),
-                maxOut,
-                maxFeat));
+            list.Add(snapshotProbe with { ProductName = name });
         }
 
         return list;

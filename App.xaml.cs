@@ -38,18 +38,18 @@ public partial class App : System.Windows.Application
         var providers = new List<IBatteryProvider>
         {
             new HyperXCloud3Provider(),
-            new DarmosharkM3V2Provider(),
-            new UniversalCompxProvider(),
-            new WraithEcosystemProvider(),
-            new OpenSourcePeripheralsProvider(),
-            new UniversalHidFingerprintProvider(),
             new LogitechHidppProvider(),
             new RazerBatteryProvider(),
             new HeadsetVendorsProvider(),
-            new GamepadBatteryProvider(),
-            new BluetoothBatteryProvider(),
+            new DarmosharkM3V2Provider(),
+            new JsonHidProfileProvider(),
+            new OpenSourcePeripheralsProvider(),
+            new WraithEcosystemProvider(),
+            new UniversalCompxProvider(),
+            new UniversalHidFingerprintProvider(),
             new GenericHidBatteryProvider(),
-            new JsonHidProfileProvider()
+            new GamepadBatteryProvider(),
+            new BluetoothBatteryProvider()
         };
 
         _monitorService = new BatteryMonitorService(providers, notificationService, _settings);

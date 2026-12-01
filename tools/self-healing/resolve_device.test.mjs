@@ -17,6 +17,7 @@ import {
 import { parseLibratbagDeviceIni, searchOpenSourceEvidence } from "./oss_research.mjs";
 import { extractProtocolWithAi, validateExtractedProfile } from "./ai_research.mjs";
 import { buildPrBodyMarkdown, mergeProposalIntoDb } from "./pr_proposal_helper.mjs";
+import telemetryWorker from "../telemetry-worker/worker.js";
 
 const sampleDb = {
   schemaVersion: 1,
@@ -566,5 +567,240 @@ test("self-healing-profiles.yml has valid run-block indentation and zero secrets
       inRunBlock = true;
       runIndent = indent;
     }
+  }
+});
+
+test("validateExtractedProfile supports Phase 2 declarative fields and rejects invalid values", () => {
+  const candidate = { vid: "0x320F", pid: "0x5088" };
+  const allowed = ["https://github.com/example/vgn/issues/10"];
+
+  const valid = validateExtractedProfile({
+    status: "found",
+    confidence: "high",
+    reason: "Report 0x04 FF1C:0092 with 2500ms timeout and two-step charging",
+    sourceUrls: allowed,
+    profile: {
+      name: "VXE V87 Test",
+      category: "Keyboard",
+      vendorIdHex: "0x320F",
+      productIdsHex: ["0x5088"],
+      usagePageHex: "0xFF1C",
+      usageHex: "0x0092",
+      queryPacketHex: "04 00 00 1A 06",
+      readTimeoutMs: 2500,
+      rejectEcho: true,
+      multiCollectionRead: true,
+      sleepByteIndex: 3,
+      sleepByteValue: 255,
+      responseMatchBytes: { "3": "0x1A", "4": "06" },
+      chargingQueryPacketHex: "04 00 00 1A 07",
+      chargingResponseReportId: 4,
+      chargingResponseMatchBytes: { "3": "0x1A", "4": "0x07" },
+      chargingResponseByteIndex: 8,
+      chargingTrueValues: [1, 2],
+      expectedReportId: 4,
+      batteryByteIndex: 8
+    }
+  }, candidate, allowed);
+
+  assert.equal(valid.accepted, true);
+  assert.equal(valid.profile.usageHex, "0x0092");
+  assert.equal(valid.profile.readTimeoutMs, 2500);
+  assert.equal(valid.profile.rejectEcho, true);
+  assert.equal(valid.profile.multiCollectionRead, true);
+  assert.deepEqual(valid.profile.responseMatchBytes, { "3": "0x1A", "4": "0x06" });
+  assert.equal(valid.profile.chargingQueryPacketHex, "04 00 00 1A 07");
+  assert.deepEqual(valid.profile.chargingTrueValues, [1, 2]);
+
+  const badTimeout = validateExtractedProfile({
+    status: "found",
+    confidence: "high",
+    reason: "test",
+    sourceUrls: allowed,
+    profile: {
+      name: "Bad Timeout",
+      category: "Keyboard",
+      vendorIdHex: "0x320F",
+      productIdsHex: ["0x5088"],
+      readPassiveInput: true,
+      readTimeoutMs: 99999,
+      batteryByteIndex: 8
+    }
+  }, candidate, allowed);
+  assert.equal(badTimeout.accepted, false);
+  assert.equal(badTimeout.reason, "invalid_readTimeoutMs");
+
+  const badMatch = validateExtractedProfile({
+    status: "found",
+    confidence: "high",
+    reason: "test",
+    sourceUrls: allowed,
+    profile: {
+      name: "Bad Match",
+      category: "Keyboard",
+      vendorIdHex: "0x320F",
+      productIdsHex: ["0x5088"],
+      readPassiveInput: true,
+      responseMatchBytes: { "3": "NOT_HEX" },
+      batteryByteIndex: 8
+    }
+  }, candidate, allowed);
+  assert.equal(badMatch.accepted, false);
+  assert.equal(badMatch.reason, "invalid_responseMatchBytes");
+});
+
+test("matchKnownFamily matches Elan passive and Evision/VGN keyboards from HID collections fingerprint", () => {
+  const elanMatch = matchKnownFamily({
+    vid: "0x04F3",
+    pid: "0x0999",
+    productName: "OEM Wireless Mouse",
+    maxIn: 0,
+    maxOut: 0,
+    maxFeat: 64,
+    collections: [
+      { usagePage: "0x000A", usage: "0x0001", maxIn: 32, maxOut: 0, maxFeat: 0, inIds: [4], outIds: [], featIds: [] }
+    ]
+  });
+  assert.ok(elanMatch);
+  assert.equal(elanMatch.family, "Elan/PAW3950-Passive");
+  assert.deepEqual(elanMatch.profile.productIdsHex, ["0x0999"]);
+
+  const vgnMatch = matchKnownFamily({
+    vid: "0x320F",
+    pid: "0x5099",
+    productName: "New VGN Wireless Receiver",
+    maxIn: 64,
+    maxOut: 64,
+    maxFeat: 0,
+    collections: [
+      { usagePage: "0xFF1C", usage: "0x0092", maxIn: 64, maxOut: 64, maxFeat: 0, inIds: [4], outIds: [4], featIds: [] }
+    ]
+  });
+  assert.ok(vgnMatch);
+  assert.equal(vgnMatch.family, "Evision/VGN-Keyboard");
+  assert.equal(vgnMatch.profile.usagePageHex, "0xFF1C");
+  assert.equal(vgnMatch.profile.usageHex, "0x0092");
+  assert.equal(vgnMatch.profile.readTimeoutMs, 2500);
+  assert.equal(vgnMatch.profile.rejectEcho, true);
+  assert.deepEqual(vgnMatch.profile.responseMatchBytes, { "3": "0x1A", "4": "0x06" });
+});
+
+test("extractProtocolWithAi includes HID collections fingerprint in AI prompt", async () => {
+  let capturedPrompt = "";
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    capturedPrompt = body.messages[1].content;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                status: "insufficient_evidence",
+                confidence: "low",
+                reason: "Not enough bytes documented",
+                sourceUrls: []
+              })
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  await extractProtocolWithAi(
+    {
+      vid: "0xABCD",
+      pid: "0xEF01",
+      productName: "Mystery Wireless Mouse",
+      maxIn: 64,
+      maxOut: 64,
+      maxFeat: 0,
+      collections: [
+        { usagePage: "0xFF02", usage: "0x0002", maxIn: 17, maxOut: 17, maxFeat: 0, inIds: [8], outIds: [8], featIds: [] }
+      ]
+    },
+    [{ source: "github-issue", title: "Issue", url: "https://github.com/org/repo/issues/1", text: "raw capture" }],
+    { token: "ghp_test", fetchImpl: mockFetch }
+  );
+
+  assert.match(capturedPrompt, /HID Collections Fingerprint:/);
+  assert.match(capturedPrompt, /UsagePage=0xFF02 Usage=0x0002 In=17 Out=17 Feat=0 InIDs=\[8\] OutIDs=\[8\]/);
+});
+
+test("telemetry worker supports both legacy v1.3.x payloads and v1.4.0 collections payloads", async () => {
+  const originalFetch = globalThis.fetch;
+  const outboundCalls = [];
+
+  globalThis.fetch = async (url, init) => {
+    outboundCalls.push({ url: String(url), body: JSON.parse(init.body) });
+    return { ok: true, status: 200 };
+  };
+
+  try {
+    const env = {
+      DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/test/secret",
+      GITHUB_TOKEN: "ghp_dispatch",
+      GITHUB_REPO: "ibrahimk63/battery-widget"
+    };
+
+    // 1. Legacy v1.3.2 payload (no collections)
+    const legacyReq = new Request("https://worker.test/", {
+      method: "POST",
+      body: JSON.stringify({
+        AppVersion: "1.3.2",
+        DetectedDeviceCount: 1,
+        UnknownHidCandidates: [
+          { Vid: "0x9999", Pid: "0x1111", ProductName: "Legacy Mouse", MaxIn: 64, MaxOut: 64, MaxFeat: 0 }
+        ]
+      })
+    });
+    const legacyResp = await telemetryWorker.fetch(legacyReq, env);
+    assert.equal(legacyResp.status, 200);
+    const legacyJson = await legacyResp.json();
+    assert.equal(legacyJson.githubDispatched, true);
+    assert.equal(outboundCalls[1].body.client_payload.candidates[0].collections, undefined);
+
+    outboundCalls.length = 0;
+
+    // 2. Modern v1.4.0 payload with Collections fingerprint
+    const v14Req = new Request("https://worker.test/", {
+      method: "POST",
+      body: JSON.stringify({
+        AppVersion: "1.4.0",
+        DetectedDeviceCount: 0,
+        UnknownHidCandidates: [
+          {
+            Vid: "0x320F",
+            Pid: "0x5099",
+            ProductName: "VXE Receiver",
+            MaxIn: 64,
+            MaxOut: 64,
+            MaxFeat: 0,
+            Collections: [
+              {
+                UsagePageHex: "0xFF1C",
+                UsageHex: "0x0092",
+                MaxIn: 64,
+                MaxOut: 64,
+                MaxFeat: 0,
+                InReportIds: [4],
+                OutReportIds: [4],
+                FeatReportIds: []
+              }
+            ]
+          }
+        ]
+      })
+    });
+    const v14Resp = await telemetryWorker.fetch(v14Req, env);
+    assert.equal(v14Resp.status, 200);
+    assert.match(outboundCalls[0].body.embeds[0].description, /\[FF1C:0092 I:64\/O:64\/F:0 ID:4\]/);
+    assert.equal(outboundCalls[1].body.client_payload.candidates[0].collections[0].usagePage, "0xFF1C");
+    assert.deepEqual(outboundCalls[1].body.client_payload.candidates[0].collections[0].outIds, [4]);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

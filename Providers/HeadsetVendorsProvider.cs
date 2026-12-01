@@ -12,7 +12,7 @@ namespace BatteryWidget.Providers;
 /// 2) ATK N9 Pro / N9 Ultra (VID 0x373B, PID 0x11CB / 0x11CA / 0x1204 / 0x1203) via 9600-baud USB Serial COM port
 /// 3) ATK N9 V2 Pro / Ultra / Ultimate (Bolutek HID Report 0x55 / cmd 0x65)
 /// </summary>
-public sealed class HeadsetVendorsProvider : IBatteryProvider
+public sealed class HeadsetVendorsProvider : IHidAwareBatteryProvider
 {
     public const int SteelSeriesVendorId = 0x1038;
     public const int AtkVendorId = 0x373B;
@@ -22,23 +22,30 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
 
     public string ProviderName => "SteelSeries & ATK N9 Kulaklıklar";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            results.AddRange(PollSteelSeries(cancellationToken));
-            results.AddRange(PollAtkN9Serial(cancellationToken));
-            results.AddRange(PollAtkN9Bolutek(cancellationToken));
+            results.AddRange(PollSteelSeries(availableHidDevices, cancellationToken));
+            results.AddRange(PollAtkN9Serial(availableHidDevices, cancellationToken));
+            results.AddRange(PollAtkN9Bolutek(availableHidDevices, cancellationToken));
             return results;
         }, cancellationToken);
     }
 
-    private static List<DeviceBatteryInfo> PollSteelSeries(CancellationToken ct)
+    private static List<DeviceBatteryInfo> PollSteelSeries(IReadOnlyList<HidDevice> availableHidDevices, CancellationToken ct)
     {
         var results = new List<DeviceBatteryInfo>();
-        var devices = DeviceList.Local.GetHidDevices(SteelSeriesVendorId)
-            .Where(d => d.GetMaxOutputReportLength() >= 32 && d.GetMaxInputReportLength() >= 32)
+        var devices = availableHidDevices
+            .Where(d => d.VendorID == SteelSeriesVendorId &&
+                        d.GetMaxOutputReportLength() >= 32 &&
+                        d.GetMaxInputReportLength() >= 32)
             .ToList();
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -74,7 +81,9 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
                             Connection = ConnectionKind.Wireless24Ghz,
                             BatteryPercent = parsed.Value.Percent,
                             IsCharging = parsed.Value.IsCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = SteelSeriesVendorId,
+                            ProductId = device.ProductID
                         });
                     }
                 }
@@ -88,12 +97,12 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
         return results;
     }
 
-    private static List<DeviceBatteryInfo> PollAtkN9Serial(CancellationToken ct)
+    private static List<DeviceBatteryInfo> PollAtkN9Serial(IReadOnlyList<HidDevice> availableHidDevices, CancellationToken ct)
     {
         var results = new List<DeviceBatteryInfo>();
 
-        var hidPresent = DeviceList.Local.GetHidDevices(AtkVendorId)
-            .Where(d => AtkN9SerialPids.Contains(d.ProductID))
+        var hidPresent = availableHidDevices
+            .Where(d => d.VendorID == AtkVendorId && AtkN9SerialPids.Contains(d.ProductID))
             .ToList();
 
         var ports = FindAtkN9SerialPorts();
@@ -137,7 +146,9 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
                         BatteryPercent = online ? parsed.Value.Percent : -1,
                         IsCharging = parsed.Value.IsCharging,
                         IsConnected = online,
-                        StatusNote = online ? null : "Uyku"
+                        StatusNote = online ? null : "Uyku",
+                        VendorId = AtkVendorId,
+                        ProductId = pid
                     });
                     return results;
                 }
@@ -153,17 +164,20 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
             Connection = isWired ? ConnectionKind.UsbWired : ConnectionKind.Wireless24Ghz,
             BatteryPercent = -1,
             IsConnected = false,
-            StatusNote = accessDenied ? "ATK Hub Açık" : "Uyku / Yanıt Yok"
+            StatusNote = accessDenied ? "ATK Hub Açık" : "Uyku / Yanıt Yok",
+            VendorId = AtkVendorId,
+            ProductId = pid
         });
 
         return results;
     }
 
-    private static List<DeviceBatteryInfo> PollAtkN9Bolutek(CancellationToken ct)
+    private static List<DeviceBatteryInfo> PollAtkN9Bolutek(IReadOnlyList<HidDevice> availableHidDevices, CancellationToken ct)
     {
         var results = new List<DeviceBatteryInfo>();
-        var devices = DeviceList.Local.GetHidDevices(AtkVendorId)
-            .Where(d => AtkN9BolutekPids.Contains(d.ProductID) &&
+        var devices = availableHidDevices
+            .Where(d => d.VendorID == AtkVendorId &&
+                        AtkN9BolutekPids.Contains(d.ProductID) &&
                         d.GetMaxOutputReportLength() >= 21 &&
                         d.GetMaxInputReportLength() >= 21)
             .ToList();
@@ -210,7 +224,9 @@ public sealed class HeadsetVendorsProvider : IBatteryProvider
                                 Connection = ConnectionKind.Wireless24Ghz,
                                 BatteryPercent = parsed.Value.Percent,
                                 IsCharging = parsed.Value.IsCharging,
-                                IsConnected = true
+                                IsConnected = true,
+                                VendorId = AtkVendorId,
+                                ProductId = device.ProductID
                             });
                             return results;
                         }

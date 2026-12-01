@@ -10,7 +10,7 @@ namespace BatteryWidget.Providers;
 /// Lamzu, Scyrox, Attack Shark, Ajazz, Zaopin, Pulsar, and any unknown USB/2.4GHz HID device
 /// exposing Report ID 0x08 OR unnumbered 17B/64B Output/Feature reports.
 /// </summary>
-public sealed class UniversalCompxProvider : IBatteryProvider
+public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
 {
     private static readonly HashSet<int> ExcludedVendorIds =
     [
@@ -37,12 +37,17 @@ public sealed class UniversalCompxProvider : IBatteryProvider
 
     public string ProviderName => "Evrensel CompX / VXE / PAW3950 8K HID";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices()
+            var devices = availableHidDevices
                 .Where(d => d.VendorID > 0 && !ExcludedVendorIds.Contains(d.VendorID))
                 // Prioritize 17-byte 0xFF02 collections (used by VXE R1 SE+ / R1+ / ATK 1K dongles)
                 .OrderByDescending(d => d.GetMaxOutputReportLength() == 17 && d.GetMaxInputReportLength() == 17)
@@ -94,6 +99,9 @@ public sealed class UniversalCompxProvider : IBatteryProvider
                 return null;
 
             var desc = device.GetReportDescriptor();
+            if (!HidDescriptorHelpers.HasVendorUsagePage(desc))
+                return null;
+
             bool hasOut08 = outLen >= 17 && inLen >= 17 && desc.OutputReports.Any(r => r.ReportID == 0x08);
             bool hasOut00 = outLen is 17 or 18 or 64 or 65 && inLen >= 17 && desc.OutputReports.Any(r => r.ReportID == 0x00);
             bool hasFeat08 = featLen >= 17 && desc.FeatureReports.Any(r => r.ReportID == 0x08);
@@ -291,7 +299,9 @@ public sealed class UniversalCompxProvider : IBatteryProvider
             Connection = ConnectionKind.Wireless24Ghz,
             BatteryPercent = percent,
             IsCharging = isCharging,
-            IsConnected = true
+            IsConnected = true,
+            VendorId = device.VendorID,
+            ProductId = device.ProductID
         };
     }
 

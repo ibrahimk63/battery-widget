@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,7 +15,7 @@ namespace BatteryWidget.Providers;
 /// 2) Remote synced / embedded baseline catalog (profiles-db.json)
 /// 3) App-local profiles\*.json
 /// </summary>
-public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
+public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposable
 {
     public readonly record struct ParsedProfileFrame(int Percent, bool IsCharging, bool IsOnline);
 
@@ -254,7 +255,12 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
         return list;
     }
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
@@ -266,7 +272,7 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             if (profiles.Count == 0)
                 return results;
 
-            var allHidDevices = DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList();
+            var allHidDevices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
             PrunePassiveListeners(allHidDevices);
 
             foreach (var profile in profiles)
@@ -389,6 +395,8 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             ? ConnectionKind.UsbWired
             : ConnectionKind.Wireless24Ghz;
 
+        var claimedPairs = BuildClaimedPairs(profile, vid, selected.Pid);
+
         if (!selected.IsOnline || !selected.IsFresh)
         {
             return new DeviceBatteryInfo
@@ -399,7 +407,10 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
                 Connection = conn,
                 BatteryPercent = -1,
                 IsConnected = false,
-                StatusNote = "Uyku"
+                StatusNote = "Uyku",
+                VendorId = vid,
+                ProductId = selected.Pid,
+                ClaimedHardwarePairs = claimedPairs
             };
         }
 
@@ -411,7 +422,10 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             Connection = conn,
             BatteryPercent = selected.Percent,
             IsCharging = selected.IsCharging,
-            IsConnected = true
+            IsConnected = true,
+            VendorId = vid,
+            ProductId = selected.Pid,
+            ClaimedHardwarePairs = claimedPairs
         };
     }
 
@@ -432,6 +446,10 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
 
         var query = profile.ParseQueryPacket();
         var wakeup = profile.ParseWakeupPacket();
+        int readTimeout = Math.Clamp(profile.ReadTimeoutMs, 100, 5000);
+
+        if (profile.MultiCollectionRead && !profile.UseFeatureReport)
+            return PollActiveMultiCollection(profile, vid, wiredPids, devices, query, wakeup, readTimeout);
 
         foreach (var device in devices)
         {
@@ -442,8 +460,8 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
 
                 using (stream)
                 {
-                    stream.ReadTimeout = 300;
-                    stream.WriteTimeout = 300;
+                    stream.ReadTimeout = readTimeout;
+                    stream.WriteTimeout = Math.Min(1000, readTimeout);
 
                     if (wakeup is not null && device.GetMaxOutputReportLength() > 0)
                     {
@@ -472,9 +490,14 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
                         }
 
                         stream.GetFeature(buf);
-                        var parsed = ParseWithProfile(profile, buf);
-                        if (parsed.HasValue)
-                            return BuildInfo(profile, vid, device.ProductID, parsed.Value, TryGetProductName(device), wiredPids);
+                        var frame = ParseFrameWithProfile(profile, buf, query ?? ReadOnlySpan<byte>.Empty);
+                        if (frame is { IsOnline: true } f)
+                        {
+                            bool isChg = f.IsCharging;
+                            if (TryQuerySecondaryCharging(stream, device, profile, out bool secChg))
+                                isChg = secChg;
+                            return BuildInfo(profile, vid, device.ProductID, (f.Percent, isChg), TryGetProductName(device), wiredPids);
+                        }
                     }
                     else if (device.GetMaxInputReportLength() > 0)
                     {
@@ -487,15 +510,23 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
                         }
 
                         var inBuf = new byte[device.GetMaxInputReportLength()];
-                        for (int i = 0; i < 2; i++)
+                        for (int i = 0; i < 3; i++)
                         {
                             int read = stream.Read(inBuf, 0, inBuf.Length);
                             if (read <= 0)
                                 break;
 
-                            var parsed = ParseWithProfile(profile, inBuf.AsSpan(0, read));
-                            if (parsed.HasValue)
-                                return BuildInfo(profile, vid, device.ProductID, parsed.Value, TryGetProductName(device), wiredPids);
+                            var frame = ParseFrameWithProfile(profile, inBuf.AsSpan(0, read), query ?? ReadOnlySpan<byte>.Empty);
+                            if (frame.HasValue && !frame.Value.IsOnline)
+                                break; // Sleep/offline indicator
+
+                            if (frame is { IsOnline: true } f)
+                            {
+                                bool isChg = f.IsCharging;
+                                if (TryQuerySecondaryCharging(stream, device, profile, out bool secChg))
+                                    isChg = secChg;
+                                return BuildInfo(profile, vid, device.ProductID, (f.Percent, isChg), TryGetProductName(device), wiredPids);
+                            }
                         }
                     }
                 }
@@ -509,21 +540,256 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
         return null;
     }
 
+    private static DeviceBatteryInfo? PollActiveMultiCollection(
+        HidDeviceProfile profile,
+        int vid,
+        HashSet<int> wiredPids,
+        List<HidDevice> matchingDevices,
+        byte[]? query,
+        byte[]? wakeup,
+        int readTimeoutMs)
+    {
+        if (query is null || query.Length == 0)
+            return null;
+
+        foreach (var group in matchingDevices.GroupBy(d => d.ProductID))
+        {
+            var opened = new List<(HidDevice Dev, HidStream Stream)>();
+            try
+            {
+                foreach (var dev in group)
+                {
+                    if (!dev.TryOpen(out var stream))
+                        continue;
+
+                    stream.ReadTimeout = 20;
+                    stream.WriteTimeout = Math.Min(500, readTimeoutMs);
+                    opened.Add((dev, stream));
+                }
+
+                if (opened.Count == 0)
+                    continue;
+
+                var outHandles = opened.Where(x => x.Dev.GetMaxOutputReportLength() >= query.Length).ToList();
+                var inHandles = opened
+                    .Where(x => x.Dev.GetMaxInputReportLength() > 0)
+                    .Select(x => (x.Dev, x.Stream, Buf: new byte[x.Dev.GetMaxInputReportLength()]))
+                    .ToList();
+
+                if (outHandles.Count == 0 || inHandles.Count == 0)
+                    continue;
+
+                if (wakeup is not null)
+                {
+                    foreach (var (wDev, wStream) in outHandles)
+                    {
+                        try
+                        {
+                            var wakeBuf = new byte[wDev.GetMaxOutputReportLength()];
+                            Array.Copy(wakeup, wakeBuf, Math.Min(wakeup.Length, wakeBuf.Length));
+                            wStream.Write(wakeBuf, 0, wakeBuf.Length);
+                            Thread.Sleep(15);
+                            break;
+                        }
+                        catch { /* try next out handle */ }
+                    }
+                }
+
+                (HidDevice Dev, HidStream Stream)? writerUsed = null;
+                foreach (var candidate in outHandles)
+                {
+                    try
+                    {
+                        var outBuf = new byte[candidate.Dev.GetMaxOutputReportLength()];
+                        Array.Copy(query, outBuf, Math.Min(query.Length, outBuf.Length));
+                        profile.ApplyChecksum(outBuf);
+                        candidate.Stream.Write(outBuf, 0, outBuf.Length);
+                        writerUsed = candidate;
+                        break;
+                    }
+                    catch { /* try next out collection */ }
+                }
+
+                if (writerUsed is null)
+                    continue;
+
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < readTimeoutMs)
+                {
+                    bool anyRead = false;
+                    foreach (var (inDev, inStream, inBuf) in inHandles)
+                    {
+                        try
+                        {
+                            int read = inStream.Read(inBuf, 0, inBuf.Length);
+                            if (read <= 0)
+                                continue;
+
+                            anyRead = true;
+                            var frame = ParseFrameWithProfile(profile, inBuf.AsSpan(0, read), query);
+                            if (frame.HasValue && !frame.Value.IsOnline)
+                                return null;
+
+                            if (frame is { IsOnline: true } f)
+                            {
+                                bool isChg = f.IsCharging;
+                                var chgQuery = profile.ParseChargingQueryPacket();
+                                if (chgQuery is { Length: > 0 } && writerUsed.Value.Dev.GetMaxOutputReportLength() >= chgQuery.Length)
+                                {
+                                    if (TryQuerySecondaryChargingMulti(profile, writerUsed.Value.Dev, writerUsed.Value.Stream, inHandles, chgQuery, Math.Min(1000, readTimeoutMs), out bool secChg))
+                                        isChg = secChg;
+                                }
+
+                                return BuildInfo(profile, vid, inDev.ProductID, (f.Percent, isChg), TryGetProductName(inDev), wiredPids);
+                            }
+                        }
+                        catch (TimeoutException) { }
+                        catch { }
+                    }
+
+                    if (!anyRead)
+                        Thread.Sleep(10);
+                }
+            }
+            catch
+            {
+                // Ignore group errors
+            }
+            finally
+            {
+                foreach (var (_, s) in opened)
+                {
+                    try { s.Dispose(); } catch { }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryQuerySecondaryCharging(
+        HidStream stream,
+        HidDevice device,
+        HidDeviceProfile profile,
+        out bool isCharging)
+    {
+        isCharging = false;
+        var chgQuery = profile.ParseChargingQueryPacket();
+        if (chgQuery is null || chgQuery.Length == 0 || device.GetMaxOutputReportLength() < chgQuery.Length || device.GetMaxInputReportLength() <= 0)
+            return false;
+
+        try
+        {
+            var outBuf = new byte[device.GetMaxOutputReportLength()];
+            Array.Copy(chgQuery, outBuf, Math.Min(chgQuery.Length, outBuf.Length));
+            profile.ApplyChecksum(outBuf);
+            stream.Write(outBuf, 0, outBuf.Length);
+
+            var inBuf = new byte[device.GetMaxInputReportLength()];
+            for (int i = 0; i < 3; i++)
+            {
+                int read = stream.Read(inBuf, 0, inBuf.Length);
+                if (read <= 0)
+                    break;
+
+                var parsedChg = ParseChargingReplyWithProfile(profile, inBuf.AsSpan(0, read));
+                if (parsedChg.HasValue)
+                {
+                    isCharging = parsedChg.Value;
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Optional secondary charging query
+        }
+
+        return false;
+    }
+
+    private static bool TryQuerySecondaryChargingMulti(
+        HidDeviceProfile profile,
+        HidDevice writerDev,
+        HidStream writerStream,
+        List<(HidDevice Dev, HidStream Stream, byte[] Buf)> inHandles,
+        byte[] chgQuery,
+        int timeoutMs,
+        out bool isCharging)
+    {
+        isCharging = false;
+        try
+        {
+            var outBuf = new byte[writerDev.GetMaxOutputReportLength()];
+            Array.Copy(chgQuery, outBuf, Math.Min(chgQuery.Length, outBuf.Length));
+            profile.ApplyChecksum(outBuf);
+            writerStream.Write(outBuf, 0, outBuf.Length);
+
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                bool anyRead = false;
+                foreach (var (_, inStream, inBuf) in inHandles)
+                {
+                    try
+                    {
+                        int read = inStream.Read(inBuf, 0, inBuf.Length);
+                        if (read <= 0)
+                            continue;
+
+                        anyRead = true;
+                        var parsedChg = ParseChargingReplyWithProfile(profile, inBuf.AsSpan(0, read));
+                        if (parsedChg.HasValue)
+                        {
+                            isCharging = parsedChg.Value;
+                            return true;
+                        }
+                    }
+                    catch (TimeoutException) { }
+                    catch { }
+                }
+
+                if (!anyRead)
+                    Thread.Sleep(10);
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
     private static bool MatchesDescriptor(HidDevice device, HidDeviceProfile profile)
     {
         int? targetUsagePage = profile.ParseUsagePage();
+        int? targetUsage = profile.ParseUsage();
         bool checkInputReportId = profile.ReadPassiveInput && profile.ExpectedReportId >= 0;
-        if (!targetUsagePage.HasValue && !checkInputReportId)
+        if (!targetUsagePage.HasValue && !targetUsage.HasValue && !checkInputReportId)
             return true;
 
         try
         {
             var desc = device.GetReportDescriptor();
-            if (targetUsagePage.HasValue)
+            if (targetUsagePage.HasValue && targetUsage.HasValue)
+            {
+                bool hasExactUsage = desc.DeviceItems.Any(di =>
+                    di.Usages.GetAllValues().Any(u =>
+                        (int)(u >> 16) == targetUsagePage.Value &&
+                        (int)(u & 0xFFFF) == targetUsage.Value));
+                if (!hasExactUsage)
+                    return false;
+            }
+            else if (targetUsagePage.HasValue)
             {
                 bool hasUsagePage = desc.DeviceItems.Any(di =>
                     di.Usages.GetAllValues().Any(u => (int)(u >> 16) == targetUsagePage.Value));
                 if (!hasUsagePage)
+                    return false;
+            }
+            else if (targetUsage.HasValue)
+            {
+                bool hasUsage = desc.DeviceItems.Any(di =>
+                    di.Usages.GetAllValues().Any(u => (int)(u & 0xFFFF) == targetUsage.Value));
+                if (!hasUsage)
                     return false;
             }
 
@@ -562,6 +828,15 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
         return profile.Name;
     }
 
+    private static IReadOnlyList<(int Vid, int Pid)>? BuildClaimedPairs(HidDeviceProfile profile, int vid, int pid)
+    {
+        var allPids = profile.ParseProductIds();
+        if (allPids.Count <= 1)
+            return null;
+
+        return allPids.Select(p => (vid, p)).Append((vid, pid)).Distinct().ToList();
+    }
+
     private static DeviceBatteryInfo BuildInfo(
         HidDeviceProfile profile,
         int vid,
@@ -579,7 +854,10 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             Connection = wiredPids.Contains(pid) ? ConnectionKind.UsbWired : ConnectionKind.Wireless24Ghz,
             BatteryPercent = parsed.Percent,
             IsCharging = parsed.IsCharging,
-            IsConnected = true
+            IsConnected = true,
+            VendorId = vid,
+            ProductId = pid,
+            ClaimedHardwarePairs = BuildClaimedPairs(profile, vid, pid)
         };
     }
 
@@ -599,9 +877,49 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             .First();
     }
 
-    public static ParsedProfileFrame? ParseFrameWithProfile(HidDeviceProfile profile, ReadOnlySpan<byte> data)
+    public static bool IsEchoFrame(ReadOnlySpan<byte> response, ReadOnlySpan<byte> query)
+    {
+        if (query.IsEmpty || response.Length < query.Length)
+            return false;
+
+        if (!response[..query.Length].SequenceEqual(query))
+            return false;
+
+        for (int i = query.Length; i < response.Length; i++)
+        {
+            if (response[i] != 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    public static ParsedProfileFrame? ParseFrameWithProfile(HidDeviceProfile profile, ReadOnlySpan<byte> data) =>
+        ParseFrameWithProfile(profile, data, ReadOnlySpan<byte>.Empty);
+
+    public static ParsedProfileFrame? ParseFrameWithProfile(
+        HidDeviceProfile profile,
+        ReadOnlySpan<byte> data,
+        ReadOnlySpan<byte> sentQuery)
     {
         if (profile.ExpectedReportId >= 0 && (data.Length == 0 || data[0] != profile.ExpectedReportId))
+            return null;
+
+        if (profile.SleepByteIndex.HasValue &&
+            profile.SleepByteIndex.Value >= 0 &&
+            profile.SleepByteIndex.Value < data.Length &&
+            data[profile.SleepByteIndex.Value] == (byte)profile.SleepByteValue)
+        {
+            return new ParsedProfileFrame(0, false, false);
+        }
+
+        foreach (var (idx, expected) in profile.ParseResponseMatchBytes())
+        {
+            if (idx < 0 || idx >= data.Length || data[idx] != expected)
+                return null;
+        }
+
+        if (profile.RejectEcho && !sentQuery.IsEmpty && IsEchoFrame(data, sentQuery))
             return null;
 
         if (profile.BatteryByteIndex < 0 || profile.BatteryByteIndex >= data.Length)
@@ -639,12 +957,42 @@ public sealed class JsonHidProfileProvider : IBatteryProvider, IDisposable
             profile.ChargingByteIndex.Value >= 0 &&
             profile.ChargingByteIndex.Value < data.Length)
         {
-            isCharging = profile.ChargingEqualsValue.HasValue
-                ? data[profile.ChargingByteIndex.Value] == profile.ChargingEqualsValue.Value
-                : (data[profile.ChargingByteIndex.Value] & profile.ChargingMask) != 0;
+            byte chgVal = data[profile.ChargingByteIndex.Value];
+            if (profile.ChargingTrueValues is { Count: > 0 })
+                isCharging = profile.ChargingTrueValues.Contains(chgVal);
+            else
+                isCharging = profile.ChargingEqualsValue.HasValue
+                    ? chgVal == profile.ChargingEqualsValue.Value
+                    : (chgVal & profile.ChargingMask) != 0;
         }
 
         return new ParsedProfileFrame(percent, isCharging, isOnline);
+    }
+
+    public static bool? ParseChargingReplyWithProfile(HidDeviceProfile profile, ReadOnlySpan<byte> data)
+    {
+        int expectedRid = profile.ChargingResponseReportId ?? profile.ExpectedReportId;
+        if (expectedRid >= 0 && (data.Length == 0 || data[0] != expectedRid))
+            return null;
+
+        foreach (var (idx, expected) in profile.ParseChargingResponseMatchBytes())
+        {
+            if (idx < 0 || idx >= data.Length || data[idx] != expected)
+                return null;
+        }
+
+        int? chgIdx = profile.ChargingResponseByteIndex ?? profile.ChargingByteIndex;
+        if (!chgIdx.HasValue || chgIdx.Value < 0 || chgIdx.Value >= data.Length)
+            return null;
+
+        byte val = data[chgIdx.Value];
+        if (profile.ChargingTrueValues is { Count: > 0 })
+            return profile.ChargingTrueValues.Contains(val);
+
+        if (profile.ChargingEqualsValue.HasValue)
+            return val == profile.ChargingEqualsValue.Value;
+
+        return (val & profile.ChargingMask) != 0;
     }
 
     public static (int Percent, bool IsCharging)? ParseWithProfile(HidDeviceProfile profile, ReadOnlySpan<byte> data)

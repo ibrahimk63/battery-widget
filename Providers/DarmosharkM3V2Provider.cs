@@ -9,7 +9,7 @@ namespace BatteryWidget.Providers;
 /// AND aggressively auto-discovers any Realtek-based 2.4GHz peripheral whose HID descriptor
 /// exposes 64-byte Output Report ID 0xB5 and Input Report ID 0xB6/0xB4.
 /// </summary>
-public sealed class DarmosharkM3V2Provider : IBatteryProvider
+public sealed class DarmosharkM3V2Provider : IHidAwareBatteryProvider
 {
     public static readonly (int Vid, int Pid)[] KnownPairs =
     [
@@ -24,12 +24,17 @@ public sealed class DarmosharkM3V2Provider : IBatteryProvider
 
     public string ProviderName => "Realtek / Darmoshark 2.4GHz HID";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var allDevices = DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList();
+            var allDevices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
 
             var activePaths = new HashSet<string>(allDevices.Select(d => d.DevicePath), StringComparer.OrdinalIgnoreCase);
             foreach (var key in _realtekB5Cache.Keys)
@@ -76,7 +81,9 @@ public sealed class DarmosharkM3V2Provider : IBatteryProvider
                         Connection = ConnectionKind.Wireless24Ghz,
                         BatteryPercent = -1,
                         IsConnected = false,
-                        StatusNote = "Uyku"
+                        StatusNote = "Uyku",
+                        VendorId = first.VendorID,
+                        ProductId = first.ProductID
                     });
                 }
             }
@@ -221,7 +228,9 @@ public sealed class DarmosharkM3V2Provider : IBatteryProvider
             Connection = device.ProductID == 0xFFEA ? ConnectionKind.UsbWired : ConnectionKind.Wireless24Ghz,
             BatteryPercent = percent,
             IsCharging = isCharging,
-            IsConnected = true
+            IsConnected = true,
+            VendorId = device.VendorID,
+            ProductId = device.ProductID
         };
     }
 

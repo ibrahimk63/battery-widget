@@ -29,6 +29,9 @@ public sealed record DeviceBatteryInfo
     public bool IsConnected { get; init; } = true;
     public DateTimeOffset LastUpdated { get; init; } = DateTimeOffset.Now;
     public string? StatusNote { get; init; }
+    public int? VendorId { get; init; }
+    public int? ProductId { get; init; }
+    public IReadOnlyList<(int Vid, int Pid)>? ClaimedHardwarePairs { get; init; }
 
     public string IconGlyph => Category switch
     {

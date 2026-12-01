@@ -53,6 +53,35 @@ function stripCodeFences(rawText) {
   return fenceMatch ? fenceMatch[1].trim() : text;
 }
 
+function normalizeMatchByteMap(rawMap) {
+  if (rawMap === null || rawMap === undefined)
+    return { valid: true, value: null };
+  if (typeof rawMap !== "object" || Array.isArray(rawMap))
+    return { valid: false, value: null };
+
+  const entries = Object.entries(rawMap);
+  if (entries.length === 0)
+    return { valid: true, value: null };
+  if (entries.length > 8)
+    return { valid: false, value: null };
+
+  const out = {};
+  for (const [k, v] of entries) {
+    if (!/^\d{1,3}$/.test(String(k).trim()))
+      return { valid: false, value: null };
+    const idx = Number.parseInt(String(k).trim(), 10);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 127)
+      return { valid: false, value: null };
+
+    const clean = String(v ?? "").trim().replace(/^0x/i, "");
+    if (!/^[0-9a-f]{1,2}$/i.test(clean))
+      return { valid: false, value: null };
+    out[String(idx)] = `0x${clean.toUpperCase().padStart(2, "0")}`;
+  }
+
+  return { valid: true, value: out };
+}
+
 /**
  * Validates AI-extracted profile strictly against Models/HidDeviceProfile.cs constraints
  * and ensures all cited URLs exist verbatim in allowedSourceUrls.
@@ -240,6 +269,68 @@ export function validateExtractedProfile(rawResponse, candidate, allowedSourceUr
     return { accepted: false, isNonBattery: false, reason: "invalid_voltageLowByteIndex" };
   }
 
+  let usageHex = null;
+  if (p.usageHex !== undefined && p.usageHex !== null && String(p.usageHex).trim() !== "") {
+    usageHex = normalizeHex4(p.usageHex);
+    if (usageHex === "0x0000") {
+      return { accepted: false, isNonBattery: false, reason: "invalid_usageHex" };
+    }
+  }
+
+  const readTimeoutMs = p.readTimeoutMs ?? 300;
+  if (!isIntInRange(readTimeoutMs, 100, 5000)) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_readTimeoutMs" };
+  }
+
+  const rejectEcho = Boolean(p.rejectEcho);
+  const multiCollectionRead = Boolean(p.multiCollectionRead);
+
+  const sleepByteIndex = p.sleepByteIndex ?? null;
+  if (sleepByteIndex !== null && !isIntInRange(sleepByteIndex, 0, 127)) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_sleepByteIndex" };
+  }
+  const sleepByteValue = p.sleepByteValue ?? 255;
+  if (!isIntInRange(sleepByteValue, 0, 255)) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_sleepByteValue" };
+  }
+
+  const parsedRespMatch = normalizeMatchByteMap(p.responseMatchBytes);
+  if (!parsedRespMatch.valid) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_responseMatchBytes" };
+  }
+
+  const parsedChgQuery = normalizeOptionalHexPacket(p.chargingQueryPacketHex);
+  if (parsedChgQuery && !parsedChgQuery.valid) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_chargingQueryPacketHex" };
+  }
+  const chargingQueryPacketHex = parsedChgQuery?.value ?? null;
+
+  const chargingResponseReportId = p.chargingResponseReportId ?? null;
+  if (chargingResponseReportId !== null && !isIntInRange(chargingResponseReportId, -1, 255)) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_chargingResponseReportId" };
+  }
+
+  const parsedChgMatch = normalizeMatchByteMap(p.chargingResponseMatchBytes);
+  if (!parsedChgMatch.valid) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_chargingResponseMatchBytes" };
+  }
+
+  const chargingResponseByteIndex = p.chargingResponseByteIndex ?? null;
+  if (chargingResponseByteIndex !== null && !isIntInRange(chargingResponseByteIndex, 0, 127)) {
+    return { accepted: false, isNonBattery: false, reason: "invalid_chargingResponseByteIndex" };
+  }
+
+  let chargingTrueValues = null;
+  if (p.chargingTrueValues !== undefined && p.chargingTrueValues !== null) {
+    if (!Array.isArray(p.chargingTrueValues) || p.chargingTrueValues.length > 8 ||
+        !p.chargingTrueValues.every((x) => isIntInRange(x, 0, 255))) {
+      return { accepted: false, isNonBattery: false, reason: "invalid_chargingTrueValues" };
+    }
+    if (p.chargingTrueValues.length > 0) {
+      chargingTrueValues = [...new Set(p.chargingTrueValues)];
+    }
+  }
+
   // Construct sanitized profile with only known HidDeviceProfile keys
   const sanitized = {
     name,
@@ -250,12 +341,21 @@ export function validateExtractedProfile(rawResponse, candidate, allowedSourceUr
 
   if (wiredProductIdsHex && wiredProductIdsHex.length > 0) sanitized.wiredProductIdsHex = wiredProductIdsHex;
   if (usagePageHex) sanitized.usagePageHex = usagePageHex;
+  if (usageHex) sanitized.usageHex = usageHex;
   if (wakeupPacketHex) sanitized.wakeupPacketHex = wakeupPacketHex;
   if (queryPacketHex) sanitized.queryPacketHex = queryPacketHex;
   sanitized.useFeatureReport = useFeatureReport;
   sanitized.readPassiveInput = readPassiveInput;
   if (mergeProductIds) sanitized.mergeProductIds = true;
+  if (multiCollectionRead) sanitized.multiCollectionRead = true;
+  if (readTimeoutMs !== 300) sanitized.readTimeoutMs = readTimeoutMs;
   sanitized.expectedReportId = expectedReportId;
+  if (parsedRespMatch.value) sanitized.responseMatchBytes = parsedRespMatch.value;
+  if (rejectEcho) sanitized.rejectEcho = true;
+  if (sleepByteIndex !== null) {
+    sanitized.sleepByteIndex = sleepByteIndex;
+    sanitized.sleepByteValue = sleepByteValue;
+  }
   if (linkStatusByteIndex !== null) {
     sanitized.linkStatusByteIndex = linkStatusByteIndex;
     sanitized.linkStatusOnlineValue = linkStatusOnlineValue;
@@ -264,11 +364,20 @@ export function validateExtractedProfile(rawResponse, candidate, allowedSourceUr
   sanitized.batteryMask = batteryMask;
   if (chargingByteIndex !== null) {
     sanitized.chargingByteIndex = chargingByteIndex;
-    if (chargingEqualsValue !== null) {
+    if (chargingTrueValues) {
+      sanitized.chargingTrueValues = chargingTrueValues;
+    } else if (chargingEqualsValue !== null) {
       sanitized.chargingEqualsValue = chargingEqualsValue;
     } else {
       sanitized.chargingMask = chargingMask;
     }
+  }
+  if (chargingQueryPacketHex) {
+    sanitized.chargingQueryPacketHex = chargingQueryPacketHex;
+    if (chargingResponseReportId !== null) sanitized.chargingResponseReportId = chargingResponseReportId;
+    if (parsedChgMatch.value) sanitized.chargingResponseMatchBytes = parsedChgMatch.value;
+    if (chargingResponseByteIndex !== null) sanitized.chargingResponseByteIndex = chargingResponseByteIndex;
+    if (chargingTrueValues && !sanitized.chargingTrueValues) sanitized.chargingTrueValues = chargingTrueValues;
   }
   if (readPassiveInput) sanitized.passiveStaleSeconds = passiveStaleSeconds;
   if (checksumMode !== "None") {
@@ -338,6 +447,17 @@ function buildPrompts(candidate, evidence) {
     .map((e, i) => `### Evidence [${i + 1}]\nSource: ${e.source}\nURL: ${e.url}\nTitle: ${e.title}\nContent:\n${e.text}`)
     .join("\n\n");
 
+  const collectionLines = Array.isArray(candidate.collections) && candidate.collections.length > 0
+    ? [
+        "- HID Collections Fingerprint:",
+        ...candidate.collections.map((col, idx) =>
+          `  [${idx + 1}] UsagePage=${col.usagePage || "0x0000"} Usage=${col.usage || "0x0000"} ` +
+          `In=${col.maxIn ?? 0} Out=${col.maxOut ?? 0} Feat=${col.maxFeat ?? 0} ` +
+          `InIDs=[${(col.inIds || []).join(",")}] OutIDs=[${(col.outIds || []).join(",")}] FeatIDs=[${(col.featIds || []).join(",")}]`
+        )
+      ]
+    : [];
+
   const userPrompt = [
     "Target Unknown Hardware:",
     `- Product Name: ${candidate.productName ?? "Unknown"}`,
@@ -345,6 +465,7 @@ function buildPrompts(candidate, evidence) {
     `- HID Report Lengths: MaxIn=${candidate.maxIn ?? 0}, MaxOut=${candidate.maxOut ?? 0}, MaxFeat=${candidate.maxFeat ?? 0}`,
     `- USB IDs Vendor: ${candidate.usbVendorName ?? "Unknown"}`,
     `- USB IDs Device: ${candidate.usbDeviceName ?? "Unknown"}`,
+    ...collectionLines,
     "",
     "Open-Source Evidence:",
     evidenceBlocks

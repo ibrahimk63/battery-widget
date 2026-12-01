@@ -78,29 +78,53 @@ public sealed class BatteryMonitorService : IDisposable
 
         try
         {
-            var tasks = _providers.Select(async p =>
+            var hidProviders = _providers.OfType<IHidAwareBatteryProvider>().ToList();
+            var nonHidProviders = _providers.Where(p => p is not IHidAwareBatteryProvider).ToList();
+
+            var nonHidTasks = nonHidProviders.Select(async p =>
             {
                 try
                 {
                     return await p.PollDevicesAsync(ct);
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch
                 {
                     return (IReadOnlyList<DeviceBatteryInfo>)[];
                 }
-            });
+            }).ToList();
 
-            var results = await Task.WhenAll(tasks);
-            var merged = results
-                .SelectMany(x => x)
+            Task<List<DeviceBatteryInfo>> hidTask = hidProviders.Count > 0
+                ? Task.Run(async () =>
+                {
+                    var snapshot = HidBusCoordinator.SnapshotHidDevices();
+                    return await HidBusCoordinator.PollHidProvidersSequentiallyAsync(hidProviders, snapshot, ct);
+                }, ct)
+                : Task.FromResult(new List<DeviceBatteryInfo>());
+
+            await Task.WhenAll([hidTask, .. nonHidTasks]);
+
+            var allResults = new List<DeviceBatteryInfo>(hidTask.Result);
+            foreach (var t in nonHidTasks)
+                allResults.AddRange(t.Result);
+
+            var merged = allResults
                 .GroupBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.OrderByDescending(x => x.IsConnected).ThenByDescending(x => x.EffectiveRingPercent).First())
+                .ToList();
+
+            DeduplicateByHardwareIdentity(merged);
+            DeduplicateBluetoothAndXInputGamepads(merged);
+
+            merged = merged
                 .Select(ApplyLastKnownState)
                 .OrderByDescending(d => d.IsConnected)
                 .ThenBy(d => d.Name)
                 .ToList();
 
-            DeduplicateBluetoothAndXInputGamepads(merged);
             _rawDevices = merged;
 
             var visible = FilterHiddenDevices(merged, _settings.HiddenDevices);
@@ -165,6 +189,55 @@ public sealed class BatteryMonitorService : IDisposable
 
         var hiddenIds = hidden.Select(h => h.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return devices.Where(d => !hiddenIds.Contains(d.Id)).ToList();
+    }
+
+    public static void DeduplicateByHardwareIdentity(List<DeviceBatteryInfo> devices)
+    {
+        var kept = new List<DeviceBatteryInfo>(devices.Count);
+        var keptMeta = new List<(HashSet<(int Vid, int Pid)> Pairs, string Prefix)>(devices.Count);
+
+        static int QualityScore(DeviceBatteryInfo d) =>
+            (d.IsConnected ? 2 : 0) + (d.EffectiveRingPercent >= 0 ? 1 : 0);
+
+        foreach (var item in devices)
+        {
+            var pairs = HidBusCoordinator.ExtractHardwarePairs(item).ToHashSet();
+            if (pairs.Count == 0)
+            {
+                kept.Add(item);
+                keptMeta.Add((pairs, string.Empty));
+                continue;
+            }
+
+            string prefix = HidBusCoordinator.ExtractProviderPrefix(item.Id);
+            int conflictIdx = -1;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                if (!string.Equals(keptMeta[i].Prefix, prefix, StringComparison.OrdinalIgnoreCase) &&
+                    keptMeta[i].Pairs.Overlaps(pairs))
+                {
+                    conflictIdx = i;
+                    break;
+                }
+            }
+
+            if (conflictIdx < 0)
+            {
+                kept.Add(item);
+                keptMeta.Add((pairs, prefix));
+            }
+            else if (QualityScore(item) > QualityScore(kept[conflictIdx]))
+            {
+                kept[conflictIdx] = item;
+                keptMeta[conflictIdx] = (pairs, prefix);
+            }
+        }
+
+        if (kept.Count != devices.Count)
+        {
+            devices.Clear();
+            devices.AddRange(kept);
+        }
     }
 
     public static void DeduplicateBluetoothAndXInputGamepads(List<DeviceBatteryInfo> devices)

@@ -127,6 +127,28 @@ export function isCoveredInDatabase(db, vidHex, pidHex) {
   return false;
 }
 
+export function normalizeCollections(rawCollections) {
+  if (!Array.isArray(rawCollections))
+    return [];
+
+  return rawCollections.slice(0, 6).map((c) => ({
+    usagePage: normalizeHex(c?.usagePage ?? c?.UsagePageHex ?? c?.usagePageHex),
+    usage: normalizeHex(c?.usage ?? c?.UsageHex ?? c?.usageHex),
+    maxIn: Number(c?.maxIn ?? c?.MaxIn ?? 0),
+    maxOut: Number(c?.maxOut ?? c?.MaxOut ?? 0),
+    maxFeat: Number(c?.maxFeat ?? c?.MaxFeat ?? 0),
+    inIds: Array.isArray(c?.inIds ?? c?.InReportIds ?? c?.inReportIds)
+      ? (c.inIds ?? c.InReportIds ?? c.inReportIds).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 255)
+      : [],
+    outIds: Array.isArray(c?.outIds ?? c?.OutReportIds ?? c?.outReportIds)
+      ? (c.outIds ?? c.OutReportIds ?? c.outReportIds).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 255)
+      : [],
+    featIds: Array.isArray(c?.featIds ?? c?.FeatReportIds ?? c?.featReportIds)
+      ? (c.featIds ?? c.FeatReportIds ?? c.featReportIds).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 255)
+      : []
+  }));
+}
+
 export function matchKnownFamily(candidate) {
   const vid = normalizeHex(candidate.vid ?? candidate.Vid);
   const pid = normalizeHex(candidate.pid ?? candidate.Pid);
@@ -135,6 +157,7 @@ export function matchKnownFamily(candidate) {
   const maxIn = Number(candidate.maxIn ?? candidate.MaxIn ?? 0);
   const maxOut = Number(candidate.maxOut ?? candidate.MaxOut ?? 0);
   const maxFeat = Number(candidate.maxFeat ?? candidate.MaxFeat ?? 0);
+  const collections = normalizeCollections(candidate.collections ?? candidate.Collections);
 
   if (vid === "0x0000" || pid === "0x0000")
     return null;
@@ -143,6 +166,9 @@ export function matchKnownFamily(candidate) {
   if (COMPX_VERIFIED_VIDS.has(vid) && maxIn >= 17 && (maxOut >= 17 || maxFeat >= 17)) {
     const inferred = inferCategory(productName);
     const category = inferred === "Other" ? "Mouse" : inferred;
+    const hasFf02Collection = collections.some(
+      (c) => c.usagePage === "0xFF02" && c.maxIn >= 17 && (c.maxOut >= 17 || c.maxFeat >= 17)
+    );
     return {
       family: "CompX/PAW3950",
       profile: {
@@ -150,6 +176,7 @@ export function matchKnownFamily(candidate) {
         category,
         vendorIdHex: vid,
         productIdsHex: [pid],
+        ...(hasFf02Collection ? { usagePageHex: "0xFF02" } : {}),
         queryPacketHex: "08 03",
         useFeatureReport: maxOut < 17 && maxFeat >= 17,
         readPassiveInput: false,
@@ -216,10 +243,14 @@ export function matchKnownFamily(candidate) {
   }
 
   // Family 4: Elan / PAW3950 OEM passive-push receivers & mice (0x04F3)
+  const hasElanPassiveFingerprint = collections.some(
+    (c) => c.usagePage === "0x000A" && c.inIds.includes(4) && c.maxIn >= 16
+  );
   if (
     vid === "0x04F3" &&
     (pid === "0x026F" ||
       pid === "0x026E" ||
+      hasElanPassiveFingerprint ||
       (maxFeat >= 136 && /highspeed receiver|gaming mouse|repel|x23|sm809|kojin|madmouse/i.test(productName)))
   ) {
     const isKnownPair = pid === "0x026F" || pid === "0x026E";
@@ -243,6 +274,36 @@ export function matchKnownFamily(candidate) {
         chargingByteIndex: 5,
         chargingEqualsValue: 1,
         passiveStaleSeconds: 25,
+        maxBatteryValue: 100
+      }
+    };
+  }
+
+  // Family 5: Evision / VGN / VXE 2.4G wireless keyboards (0x320F, FF1C:0092 Report 0x04 64B)
+  const hasEvisionKeyboardFingerprint = collections.some(
+    (c) => c.usagePage === "0xFF1C" && c.usage === "0x0092" && c.maxIn === 64 && c.maxOut === 64 && c.outIds.includes(4)
+  );
+  if (vid === "0x320F" && (pid === "0x5088" || hasEvisionKeyboardFingerprint)) {
+    return {
+      family: "Evision/VGN-Keyboard",
+      profile: {
+        name: productName,
+        category: "Keyboard",
+        vendorIdHex: vid,
+        productIdsHex: [pid],
+        usagePageHex: "0xFF1C",
+        usageHex: "0x0092",
+        queryPacketHex: "04 00 00 1A 06",
+        useFeatureReport: false,
+        readPassiveInput: false,
+        readTimeoutMs: 2500,
+        rejectEcho: true,
+        sleepByteIndex: 3,
+        sleepByteValue: 255,
+        expectedReportId: 4,
+        responseMatchBytes: { "3": "0x1A", "4": "0x06" },
+        batteryByteIndex: 8,
+        batteryMask: 255,
         maxBatteryValue: 100
       }
     };
@@ -326,6 +387,7 @@ export function resolveCandidates(db, candidates, options = {}) {
       continue;
     seenInBatch.add(key);
 
+    const collections = normalizeCollections(raw.collections ?? raw.Collections);
     const candidate = {
       vid,
       pid,
@@ -333,6 +395,7 @@ export function resolveCandidates(db, candidates, options = {}) {
       maxIn: Number(raw.maxIn ?? raw.MaxIn ?? 0),
       maxOut: Number(raw.maxOut ?? raw.MaxOut ?? 0),
       maxFeat: Number(raw.maxFeat ?? raw.MaxFeat ?? 0),
+      ...(collections.length > 0 ? { collections } : {}),
       ...(raw.issueNumber != null ? { issueNumber: Number(raw.issueNumber) } : {})
     };
 

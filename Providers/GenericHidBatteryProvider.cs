@@ -10,7 +10,7 @@ namespace BatteryWidget.Providers;
 /// or Battery System Remaining Capacity / Absolute State of Charge (0x85/0x66, 0x85/0x65).
 /// Skips devices handled by dedicated providers and internal ACPI/laptop batteries.
 /// </summary>
-public sealed class GenericHidBatteryProvider : IBatteryProvider
+public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
 {
     private static readonly HashSet<int> DedicatedVendorIds = [0x03F0, 0x0BDA, 0x054C, 0x046D, 0x1532, 0x1038, 0x36A7];
     private const uint UsageBatteryStrength = 0x00060020;       // Generic Device Controls -> Battery Strength
@@ -32,12 +32,17 @@ public sealed class GenericHidBatteryProvider : IBatteryProvider
 
     public string ProviderName => "Standart USB/HID Pil Aygıtları";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices()
+            var devices = availableHidDevices
                 .Where(d => d.VendorID > 0 && !DedicatedVendorIds.Contains(d.VendorID))
                 .ToList();
 
@@ -72,7 +77,9 @@ public sealed class GenericHidBatteryProvider : IBatteryProvider
                     Connection = ConnectionKind.Wireless24Ghz,
                     BatteryPercent = pct.Value,
                     IsCharging = false,
-                    IsConnected = true
+                    IsConnected = true,
+                    VendorId = device.VendorID,
+                    ProductId = device.ProductID
                 });
             }
 

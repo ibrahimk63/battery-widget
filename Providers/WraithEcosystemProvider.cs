@@ -11,7 +11,7 @@ namespace BatteryWidget.Providers;
 /// - Hechi 8K Mice (Report ID 0x0B, 64B Output/Input)
 /// - MCHOSE / Ninjutso / YJX (VID 0xA8A5 / AA 30 Feature/Output)
 /// </summary>
-public sealed class WraithEcosystemProvider : IBatteryProvider
+public sealed class WraithEcosystemProvider : IHidAwareBatteryProvider
 {
     public const int WlmouseVendorId = 0x36A7;
     public const int YjxVendorId = 0xA8A5;
@@ -31,12 +31,17 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
 
     public string ProviderName => "Wraith Ekosistemi (WLMouse, Evision/Hechi 8K, MCHOSE, Ninjutso)";
 
-    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>
+        PollDevicesAsync(DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList(), cancellationToken);
+
+    public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(
+        IReadOnlyList<HidDevice> availableHidDevices,
+        CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DeviceBatteryInfo>>(() =>
         {
             var results = new List<DeviceBatteryInfo>();
-            var devices = DeviceList.Local.GetHidDevices().Where(d => d.VendorID > 0).ToList();
+            var devices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
 
             var activePaths = new HashSet<string>(devices.Select(d => d.DevicePath), StringComparer.OrdinalIgnoreCase);
             foreach (var key in _cache.Keys)
@@ -95,11 +100,14 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
 
             var desc = device.GetReportDescriptor();
 
-            if (outLen >= 64 && inLen >= 64 && desc.OutputReports.Any(r => r.ReportID == 0x05))
-                return new CachedEndpoint(ChipsetFamily.EvisionReport05, inLen, outLen, featLen);
+            if (HidDescriptorHelpers.HasVendorUsagePage(desc))
+            {
+                if (outLen >= 64 && inLen >= 64 && desc.OutputReports.Any(r => r.ReportID == 0x05))
+                    return new CachedEndpoint(ChipsetFamily.EvisionReport05, inLen, outLen, featLen);
 
-            if (outLen >= 32 && inLen >= 32 && desc.OutputReports.Any(r => r.ReportID == 0x0B))
-                return new CachedEndpoint(ChipsetFamily.HechiReport0B, inLen, outLen, featLen);
+                if (outLen >= 32 && inLen >= 32 && desc.OutputReports.Any(r => r.ReportID == 0x0B))
+                    return new CachedEndpoint(ChipsetFamily.HechiReport0B, inLen, outLen, featLen);
+            }
         }
         catch
         {
@@ -141,7 +149,9 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
                         Connection = ConnectionKind.Wireless24Ghz,
                         BatteryPercent = parsed.Value.Percent,
                         IsCharging = parsed.Value.IsCharging,
-                        IsConnected = true
+                        IsConnected = true,
+                        VendorId = device.VendorID,
+                        ProductId = device.ProductID
                     };
                 }
             }
@@ -195,7 +205,9 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
                                     Connection = ConnectionKind.Wireless24Ghz,
                                     BatteryPercent = parsed.Value.Percent,
                                     IsCharging = parsed.Value.IsCharging,
-                                    IsConnected = true
+                                    IsConnected = true,
+                                    VendorId = device.VendorID,
+                                    ProductId = device.ProductID
                                 };
                             }
                         }
@@ -246,7 +258,9 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
                             Connection = ConnectionKind.Wireless24Ghz,
                             BatteryPercent = parsed.Value.Percent,
                             IsCharging = parsed.Value.IsCharging,
-                            IsConnected = true
+                            IsConnected = true,
+                            VendorId = device.VendorID,
+                            ProductId = device.ProductID
                         };
                     }
                 }
@@ -292,7 +306,9 @@ public sealed class WraithEcosystemProvider : IBatteryProvider
                                 Connection = ConnectionKind.Wireless24Ghz,
                                 BatteryPercent = buf[i],
                                 IsCharging = false,
-                                IsConnected = true
+                                IsConnected = true,
+                                VendorId = device.VendorID,
+                                ProductId = device.ProductID
                             };
                         }
                     }
