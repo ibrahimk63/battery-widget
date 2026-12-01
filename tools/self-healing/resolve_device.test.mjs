@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   inferCategory,
   isCoveredInDatabase,
@@ -13,6 +16,7 @@ import {
 } from "./resolve_device.mjs";
 import { parseLibratbagDeviceIni, searchOpenSourceEvidence } from "./oss_research.mjs";
 import { extractProtocolWithAi, validateExtractedProfile } from "./ai_research.mjs";
+import { buildPrBodyMarkdown, mergeProposalIntoDb } from "./pr_proposal_helper.mjs";
 
 const sampleDb = {
   schemaVersion: 1,
@@ -488,4 +492,79 @@ test("resolveCandidatesAsync integrates Layer 1 noise, Layer 2 CompX, Layer 3+4 
   assert.equal(result.aiProposals[0].profile.name, "OSS Discovered Mouse");
   assert.equal(result.aiProposals[0].updatedDb.profiles.some((p) => p.vendorIdHex === "0x1111"), true);
   assert.equal(result.unresolved[0].vid, "0x8888");
+});
+
+test("isNonBatteryNoise filters wired Razer DeathAdder Essential 0x1532:0x006E while keeping wireless Razer", () => {
+  assert.equal(isNonBatteryNoise({ vid: "0x1532", pid: "0x006E", productName: "Razer DeathAdder Essential" }), true);
+  assert.equal(isNonBatteryNoise({ vid: "0x1532", pid: "0x00B7", productName: "Razer DeathAdder V3 Pro" }), false);
+});
+
+test("pr_proposal_helper merges single AI profile cleanly and renders markdown PR body", () => {
+  const sampleProposal = {
+    vid: "0x1234",
+    pid: "0x5678",
+    model: "openai/gpt-4o",
+    confidence: "high",
+    reason: "Report 0x04 byte 6",
+    issueNumber: 10,
+    sourceUrls: ["https://github.com/example/repo/issues/1"],
+    profile: {
+      name: "Test Wireless Device",
+      category: "Mouse",
+      vendorIdHex: "0x1234",
+      productIdsHex: ["0x5678"],
+      readPassiveInput: true,
+      expectedReportId: 4,
+      batteryByteIndex: 6,
+      maxBatteryValue: 100
+    }
+  };
+
+  const merged = mergeProposalIntoDb(sampleDb, sampleProposal, "2026-12-01T16:00:00Z");
+  assert.equal(merged.added, true);
+  assert.equal(merged.db.updatedAt, "2026-12-01T16:00:00Z");
+  assert.equal(merged.db.profiles.some((p) => p.vendorIdHex === "0x1234"), true);
+
+  // Deduplicates on second merge
+  const mergedAgain = mergeProposalIntoDb(merged.db, sampleProposal, "2026-12-01T16:05:00Z");
+  assert.equal(mergedAgain.added, false);
+
+  const md = buildPrBodyMarkdown(sampleProposal);
+  assert.match(md, /Test Wireless Device/);
+  assert.match(md, /`0x1234:0x5678`/);
+  assert.match(md, /#10/);
+  assert.match(md, /```json/);
+});
+
+test("self-healing-profiles.yml has valid run-block indentation and zero secrets in if conditions", () => {
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const ymlPath = path.resolve(thisDir, "../../.github/workflows/self-healing-profiles.yml");
+  const lines = fs.readFileSync(ymlPath, "utf8").split(/\r?\n/);
+
+  let inRunBlock = false;
+  let runIndent = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*if:.*secrets\./.test(line)) {
+      assert.fail(`Forbidden secrets.* reference in if: expression at line ${i + 1}: ${line}`);
+    }
+
+    const indent = line.search(/\S/);
+    if (indent === -1)
+      continue;
+
+    if (inRunBlock) {
+      if (indent <= runIndent && /^\s*(-\s+name:|name:|uses:|if:|env:|shell:|with:|id:|jobs:|\w+:)/.test(line)) {
+        inRunBlock = false;
+      } else if (indent <= runIndent) {
+        assert.fail(`Line ${i + 1} inside YAML run: | block has invalid column-0/shallow indentation (${indent} <= ${runIndent}): ${line}`);
+      }
+    }
+
+    if (/^\s*run:\s*\|\s*$/.test(line)) {
+      inRunBlock = true;
+      runIndent = indent;
+    }
+  }
 });

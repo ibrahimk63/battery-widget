@@ -20,8 +20,9 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
     public const int HpHyperXVendorId = 0x03F0;
     public const int AsusRogVendorId = 0x0B05;
     public const int RoccatVendorId = 0x1E7D;
+    public const int EvisionVendorId = 0x320F;
 
-    private static readonly HashSet<int> Cloud3Pids = [0x05B7, 0x0FCC, 0x098D];
+    private static readonly HashSet<int> Cloud3Pids = [0x05B7, 0x0FCC, 0x098D, 0x02CC, 0x06BE];
     private static readonly HashSet<int> PulsarScyroxVids = [0x3710, 0x25A7, 0x3554];
     private static readonly HashSet<int> AjazzVids = [0x0C45, 0x1D57, 0x320F, 0x3554];
 
@@ -33,7 +34,8 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
         PulsarScyrox,
         AjazzFeature,
         AsusRog,
-        Roccat
+        Roccat,
+        VgnKeyboard
     }
 
     private sealed record CachedEndpoint(ProtocolFamily Family, int InLen, int OutLen, int FeatLen);
@@ -78,6 +80,7 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
                     ProtocolFamily.AjazzFeature => PollAjazz(device, ep),
                     ProtocolFamily.AsusRog => PollAsusRog(device, ep),
                     ProtocolFamily.Roccat => PollRoccat(device, ep),
+                    ProtocolFamily.VgnKeyboard => PollVgnKeyboard(device, ep),
                     _ => null
                 };
 
@@ -118,6 +121,16 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
 
             string name = TryGetProductName(device) ?? string.Empty;
             var desc = device.GetReportDescriptor();
+
+            // VXE V87 / VGN / ATK Evision keyboards (0x320F:0x5088 2.4G dongle, 0x320F:0x5055 wired)
+            if (device.VendorID == EvisionVendorId &&
+                (device.ProductID == 0x5088 || (device.ProductID == 0x5055 && IsKnownVgnWiredName(name))) &&
+                outLen == 64 && inLen == 64 &&
+                HasUsagePage(desc, 0xFF1C) &&
+                desc.OutputReports.Any(r => r.ReportID == 0x04))
+            {
+                return new CachedEndpoint(ProtocolFamily.VgnKeyboard, inLen, outLen, featLen);
+            }
 
             if ((PulsarScyroxVids.Contains(device.VendorID) ||
                  name.Contains("Pulsar", StringComparison.OrdinalIgnoreCase) ||
@@ -341,6 +354,84 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
         return null;
     }
 
+    private static DeviceBatteryInfo? PollVgnKeyboard(HidDevice device, CachedEndpoint ep)
+    {
+        bool isWired = device.ProductID == 0x5055;
+        try
+        {
+            if (!device.TryOpen(out var stream))
+                return null;
+
+            using (stream)
+            {
+                // 2.4G dongle answers after ~1.03s (VGN HUB capture / maintainer confirmation)
+                stream.ReadTimeout = 2500;
+                stream.WriteTimeout = 500;
+
+                var req = new byte[Math.Max(64, ep.OutLen)];
+                req[0] = 0x04;
+                req[1] = isWired ? (byte)0x01 : (byte)0x00;
+                req[3] = 0x1A;
+                req[4] = isWired ? (byte)0x00 : (byte)0x06;
+                stream.Write(req, 0, req.Length);
+
+                var resp = new byte[Math.Max(64, ep.InLen)];
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    int read = stream.Read(resp, 0, resp.Length);
+                    if (read <= 0)
+                        break;
+
+                    if (read >= 4 && resp[0] == 0x04 && resp[3] == 0xFF)
+                        break; // Keyboard asleep / offline
+
+                    var parsed = ParseVgnKeyboardResponse(resp.AsSpan(0, read), isWired);
+                    if (parsed.HasValue)
+                    {
+                        string name = TryGetProductName(device) ?? "VXE / VGN 2.4G Keyboard";
+                        return new DeviceBatteryInfo
+                        {
+                            Id = $"vgn-kb-{device.VendorID:X4}-{device.ProductID:X4}",
+                            Name = name,
+                            Category = DeviceCategory.Keyboard,
+                            Connection = isWired ? ConnectionKind.UsbWired : ConnectionKind.Wireless24Ghz,
+                            BatteryPercent = parsed.Value.Percent,
+                            IsCharging = parsed.Value.IsCharging,
+                            IsConnected = true
+                        };
+                    }
+                }
+            }
+        }
+        catch { /* ignore */ }
+        return null;
+    }
+
+    private static bool HasUsagePage(HidSharp.Reports.ReportDescriptor desc, int usagePage)
+    {
+        return desc.DeviceItems.Any(di =>
+            di.Usages.GetAllValues().Any(u => (int)(u >> 16) == usagePage));
+    }
+
+    private static bool IsKnownVgnWiredName(string productName)
+    {
+        if (string.IsNullOrWhiteSpace(productName))
+            return false;
+
+        return productName.Contains("VXE", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("VGN", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("ATK", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("V87", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("V75", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("V98", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("S99", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("N75", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("Acheron", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("Kafka", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("Shenhe", StringComparison.OrdinalIgnoreCase) ||
+               productName.Contains("Koko Mi", StringComparison.OrdinalIgnoreCase);
+    }
+
     private delegate (int Percent, bool IsCharging)? ResponseParser(ReadOnlySpan<byte> data);
 
     private static (int Percent, bool IsCharging)? TryWriteAndRead(
@@ -495,6 +586,42 @@ public sealed class OpenSourcePeripheralsProvider : IBatteryProvider
         }
 
         return null;
+    }
+
+    public static (int Percent, bool IsCharging)? ParseVgnKeyboardResponse(ReadOnlySpan<byte> data, bool isWired)
+    {
+        if (data.Length < 64 || data[0] != 0x04 || data[3] == 0xFF)
+            return null;
+
+        if (!isWired)
+        {
+            if (data[3] != 0x1A || data[4] != 0x06 || data[8] > 100)
+                return null;
+
+            // Reject exact echo of request packet [04, 00, 00, 1A, 06, 00...]
+            if (data[1] == 0x00 && data[2] == 0x00 && data[5] == 0x00 &&
+                data[6] == 0x00 && data[7] == 0x00 && data[8] == 0x00)
+            {
+                bool trailingAllZero = true;
+                for (int i = 9; i < 64; i++)
+                {
+                    if (data[i] != 0)
+                    {
+                        trailingAllZero = false;
+                        break;
+                    }
+                }
+                if (trailingAllZero)
+                    return null;
+            }
+
+            return (data[8], false);
+        }
+
+        if (data[1] != 0x01 || data[3] != 0x1A || data[8] is < 1 or > 100)
+            return null;
+
+        return (data[8], data[9] == 0x02);
     }
 
     private static DeviceBatteryInfo BuildInfo(string id, string name, DeviceCategory cat, (int Percent, bool IsCharging) parsed)

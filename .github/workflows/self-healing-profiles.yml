@@ -229,24 +229,12 @@ jobs:
               $propFilePath = Join-Path $env:RUNNER_TEMP "ai-prop-$vidClean-$pidClean.json"
               $prop | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $propFilePath -Encoding UTF8
 
-              $mergeScriptPath = Join-Path $env:RUNNER_TEMP "merge-proposal.cjs"
-              @'
-const fs = require("fs");
-const db = JSON.parse(fs.readFileSync("profiles-db.json", "utf8"));
-const prop = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const prof = prop.profile;
-const exists = db.profiles.some((p) =>
-  String(p.vendorIdHex).toLowerCase() === String(prof.vendorIdHex).toLowerCase() &&
-  Array.isArray(p.productIdsHex) &&
-  p.productIdsHex.some((x) => prof.productIdsHex.map((y) => y.toLowerCase()).includes(String(x).toLowerCase()))
-);
-if (!exists) {
-  db.profiles.push(prof);
-  db.updatedAt = new Date().toISOString();
-  fs.writeFileSync("profiles-db.json", JSON.stringify(db, null, 2) + "\n", "utf8");
-}
-'@ | Set-Content -LiteralPath $mergeScriptPath -Encoding UTF8
-              node $mergeScriptPath $propFilePath
+              node tools/self-healing/pr_proposal_helper.mjs merge-profile profiles-db.json $propFilePath
+              if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Failed to merge AI proposal $($prop.vid):$($prop.pid). Skipping PR."
+                git checkout -f main
+                continue
+              }
 
               dotnet test tests/BatteryWidget.Tests/BatteryWidget.Tests.csproj --verbosity normal
               if ($LASTEXITCODE -ne 0) {
@@ -269,36 +257,12 @@ if (!exists) {
               git push -f origin $branchName
 
               $prBodyPath = Join-Path $env:RUNNER_TEMP "pr-body-$vidClean-$pidClean.md"
-              $bodyScriptPath = Join-Path $env:RUNNER_TEMP "build-pr-body.cjs"
-              @'
-const fs = require("fs");
-const prop = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const prof = prop.profile;
-const links = (prop.sourceUrls || []).map((u) => "- " + u).join("\n");
-const issueLine = prop.issueNumber ? ("\n- **İlgili Issue:** #" + prop.issueNumber) : "";
-const body = [
-  "## AI Destekli Otonom Cihaz Profili Önerisi",
-  "",
-  "Bu Pull Request, açık kaynak topluluk verilerinden **GitHub Models (" + (prop.model || "gpt-4o") + ")** ile çıkarılmış ve `dotnet test` doğrulamasından geçmiş yeni bir cihaz profili içerir.",
-  "",
-  "- **Cihaz:** " + prof.name + " (`" + prop.vid + ":" + prop.pid + "`)",
-  "- **Kategori:** " + prof.category,
-  "- **Güven Düzeyi:** `" + prop.confidence + "`" + issueLine,
-  "- **Teknik Gerekçe:** " + (prop.reason || "-"),
-  "",
-  "### Doğrulanan Açık Kaynak Kanıtları",
-  links,
-  "",
-  "### Eklenecek Profil (`profiles-db.json`)",
-  "```json",
-  JSON.stringify(prof, null, 2),
-  "```",
-  "",
-  "> **Tek tıkla Merge** ettiğinizde değişiklik `main` dalına geçer ve kullanıcılar 24 saat içinde otomatik güncelleme alır."
-].join("\n");
-fs.writeFileSync(process.argv[3], body, "utf8");
-'@ | Set-Content -LiteralPath $bodyScriptPath -Encoding UTF8
-              node $bodyScriptPath $propFilePath $prBodyPath
+              node tools/self-healing/pr_proposal_helper.mjs build-pr-body $propFilePath $prBodyPath
+              if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Failed to build PR body for $($prop.vid):$($prop.pid). Skipping PR."
+                git checkout -f main
+                continue
+              }
 
               $prUrl = gh pr create --repo $env:GITHUB_REPOSITORY --base main --head $branchName --title $prTitle --body-file $prBodyPath --label "ai-profile-proposal"
               if ($LASTEXITCODE -eq 0 -and $prUrl) {

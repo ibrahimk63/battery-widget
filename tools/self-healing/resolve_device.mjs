@@ -33,7 +33,11 @@ export function isNonBatteryNoise(candidate) {
   if (vid === "0x30FA" && !/wireless|2\.4g|receiver|dongle|\bbt\b|bluetooth/i.test(productName))
     return true;
 
-  return /virtual multitouch|virtual hid|ite device|mystic light|aura led|\bhidi2c\b|i2c hid|precision touchpad|elan touchpad|synaptics|asus aura|gigabyte rgb|nzxt hue|lighting node/i.test(productName);
+  // Known wired-only Razer mice that do not carry a wireless battery (e.g. DeathAdder Essential)
+  if (vid === "0x1532" && normalizeHex(candidate.pid ?? candidate.Pid) === "0x006E")
+    return true;
+
+  return /virtual multitouch|virtual hid|ite device|mystic light|aura led|\bhidi2c\b|i2c hid|precision touchpad|elan touchpad|synaptics|asus aura|gigabyte rgb|nzxt hue|lighting node|deathadder essential/i.test(productName);
 }
 
 /**
