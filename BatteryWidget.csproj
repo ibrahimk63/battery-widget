@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>BatteryWidget</AssemblyName>
     <RootNamespace>BatteryWidget</RootNamespace>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
