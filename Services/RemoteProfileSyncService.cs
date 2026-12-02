@@ -39,6 +39,9 @@ public static class RemoteProfileSyncService
     };
 
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
+    private static readonly Lazy<RemoteProfilesDatabase?> CachedEmbeddedDatabase = new(LoadEmbeddedBaselineDatabaseCore);
+    private static readonly object DatabaseCacheLock = new();
+    private static (bool Exists, long LastWriteTicks, long Length, RemoteProfilesDatabase Database)? _cachedResolvedDatabase;
 
     private static HttpClient CreateHttpClient()
     {
@@ -101,22 +104,56 @@ public static class RemoteProfileSyncService
 
     public static RemoteProfilesDatabase LoadCachedOrEmbeddedDatabase()
     {
-        RemoteProfilesDatabase? cached = null;
+        bool exists = false;
+        long ticks = 0;
+        long length = 0;
         try
         {
-            if (File.Exists(LocalCachePath))
-                cached = ParseDatabaseJson(File.ReadAllText(LocalCachePath));
+            var info = new FileInfo(LocalCachePath);
+            if (info.Exists)
+            {
+                exists = true;
+                ticks = info.LastWriteTimeUtc.Ticks;
+                length = info.Length;
+            }
         }
         catch
         {
-            // Ignore corrupt cache and fall back to embedded baseline
+            exists = false;
         }
 
-        var embedded = LoadEmbeddedBaselineDatabase();
-        return SelectNewerDatabase(cached, embedded);
+        lock (DatabaseCacheLock)
+        {
+            if (_cachedResolvedDatabase is { } entry &&
+                entry.Exists == exists &&
+                entry.LastWriteTicks == ticks &&
+                entry.Length == length)
+            {
+                return entry.Database;
+            }
+
+            RemoteProfilesDatabase? cached = null;
+            if (exists)
+            {
+                try
+                {
+                    cached = ParseDatabaseJson(File.ReadAllText(LocalCachePath));
+                }
+                catch
+                {
+                    // Ignore corrupt cache and fall back to embedded baseline
+                }
+            }
+
+            var resolved = SelectNewerDatabase(cached, LoadEmbeddedBaselineDatabase());
+            _cachedResolvedDatabase = (exists, ticks, length, resolved);
+            return resolved;
+        }
     }
 
-    public static RemoteProfilesDatabase? LoadEmbeddedBaselineDatabase()
+    public static RemoteProfilesDatabase? LoadEmbeddedBaselineDatabase() => CachedEmbeddedDatabase.Value;
+
+    private static RemoteProfilesDatabase? LoadEmbeddedBaselineDatabaseCore()
     {
         try
         {

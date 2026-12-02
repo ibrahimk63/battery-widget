@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BatteryWidget.Models;
@@ -162,6 +163,9 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
 
     private readonly string[] _profilesDirectories;
     private readonly bool _includeRemoteCatalog;
+    private readonly object _profileCacheLock = new();
+    private string? _cachedProfileSignature;
+    private IReadOnlyList<HidDeviceProfile> _cachedProfiles = [];
     private readonly ConcurrentDictionary<string, PassiveListenerSession> _passiveListeners =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -195,6 +199,17 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
 
     public IReadOnlyList<HidDeviceProfile> LoadProfiles()
     {
+        RemoteProfilesDatabase? remoteDb = _includeRemoteCatalog
+            ? RemoteProfileSyncService.LoadCachedOrEmbeddedDatabase()
+            : null;
+
+        string signature = BuildProfilesSignature(remoteDb);
+        lock (_profileCacheLock)
+        {
+            if (string.Equals(_cachedProfileSignature, signature, StringComparison.Ordinal))
+                return _cachedProfiles;
+        }
+
         var list = new List<HidDeviceProfile>();
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -226,9 +241,9 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
         }
 
         // 2) Remote synced or embedded baseline profiles-db.json
-        if (_includeRemoteCatalog)
+        if (remoteDb is not null)
         {
-            foreach (var profile in RemoteProfileSyncService.LoadCachedOrEmbeddedDatabase().Profiles)
+            foreach (var profile in remoteDb.Profiles)
                 AddProfileIfNew(profile);
         }
 
@@ -252,7 +267,54 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
             }
         }
 
+        lock (_profileCacheLock)
+        {
+            _cachedProfileSignature = signature;
+            _cachedProfiles = list;
+        }
+
         return list;
+    }
+
+    private string BuildProfilesSignature(RemoteProfilesDatabase? remoteDb)
+    {
+        var sb = new StringBuilder();
+        if (remoteDb is not null)
+            sb.Append("R:").Append(remoteDb.UpdatedAt).Append(':').Append(remoteDb.Profiles.Count).Append('|');
+
+        for (int i = 0; i < _profilesDirectories.Length; i++)
+        {
+            string dir = _profilesDirectories[i];
+            sb.Append(i).Append('=');
+            if (!Directory.Exists(dir))
+            {
+                sb.Append("missing|");
+                continue;
+            }
+
+            try
+            {
+                var files = new DirectoryInfo(dir)
+                    .EnumerateFiles("*.json")
+                    .OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase);
+                foreach (var fi in files)
+                {
+                    sb.Append(fi.Name)
+                      .Append(':')
+                      .Append(fi.LastWriteTimeUtc.Ticks)
+                      .Append(':')
+                      .Append(fi.Length)
+                      .Append(';');
+                }
+            }
+            catch
+            {
+                sb.Append("err");
+            }
+            sb.Append('|');
+        }
+
+        return sb.ToString();
     }
 
     public Task<IReadOnlyList<DeviceBatteryInfo>> PollDevicesAsync(CancellationToken cancellationToken = default) =>

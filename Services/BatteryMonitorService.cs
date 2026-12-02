@@ -14,6 +14,7 @@ public sealed class BatteryMonitorService : IDisposable
     private CancellationTokenSource? _cts;
     private readonly SemaphoreSlim _pollLock = new(1, 1);
     private List<DeviceBatteryInfo> _rawDevices = [];
+    private int _completedPollCount;
 
     public event EventHandler<IReadOnlyList<DeviceBatteryInfo>>? DevicesUpdated;
     public IReadOnlyList<DeviceBatteryInfo> CurrentDevices { get; private set; } = [];
@@ -131,6 +132,11 @@ public sealed class BatteryMonitorService : IDisposable
             CurrentDevices = visible;
             _notificationService.Evaluate(visible, _settings);
             DevicesUpdated?.Invoke(this, visible);
+
+            int count = Interlocked.Increment(ref _completedPollCount);
+            if (MemoryTrimService.ShouldTrimAfterPoll(count, 20))
+                _ = Task.Run(() => MemoryTrimService.TrimWorkingSet(collectManaged: true));
+
             return visible;
         }
         finally

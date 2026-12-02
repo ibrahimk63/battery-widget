@@ -3,11 +3,158 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <!-- Default Dark Fluent Palette (dynamically switched by FluentThemeManager) -->
+        <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#F51B1F2A" />
+        <SolidColorBrush x:Key="MenuBorderBrush" Color="#2AFFFFFF" />
+        <SolidColorBrush x:Key="MenuForegroundBrush" Color="#F3F4F6" />
+        <SolidColorBrush x:Key="MenuMutedIconBrush" Color="#9CA3AF" />
+        <SolidColorBrush x:Key="MenuHoverBrush" Color="#1AFFFFFF" />
+        <SolidColorBrush x:Key="MenuPressedBrush" Color="#26FFFFFF" />
+        <SolidColorBrush x:Key="MenuSeparatorBrush" Color="#1EFFFFFF" />
+        <SolidColorBrush x:Key="MenuDangerForegroundBrush" Color="#F87171" />
+        <SolidColorBrush x:Key="MenuDangerHoverBrush" Color="#28EF4444" />
+        <SolidColorBrush x:Key="MenuOuterShadowBrush" Color="#44000000" />
+        <SolidColorBrush x:Key="ToolTipSurfaceBrush" Color="#F51B1F2A" />
+        <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#2EFFFFFF" />
+        <SolidColorBrush x:Key="ToolTipForegroundBrush" Color="#F3F4F6" />
+        <SolidColorBrush x:Key="ToolTipOuterShadowBrush" Color="#38000000" />
+
+        <!-- Windows 11 Fluent ContextMenu -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="HasDropShadow" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Margin="4"
+                                CornerRadius="11"
+                                BorderBrush="{DynamicResource MenuOuterShadowBrush}"
+                                BorderThickness="1"
+                                Background="Transparent">
+                            <Border Padding="5"
+                                    CornerRadius="10"
+                                    Background="{DynamicResource MenuSurfaceBrush}"
+                                    BorderBrush="{DynamicResource MenuBorderBrush}"
+                                    BorderThickness="1">
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                            </Border>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Thin Subtle Menu Separator -->
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1"
+                                Margin="8,4"
+                                Background="{DynamicResource MenuSeparatorBrush}"
+                                SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Modern Fluent MenuItem with Icon & Danger Hover -->
+        <Style TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Foreground" Value="{DynamicResource MenuForegroundBrush}" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="ItemBorder"
+                                Background="Transparent"
+                                CornerRadius="6"
+                                Padding="10,7,14,7"
+                                Margin="0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GlyphText"
+                                           Grid.Column="0"
+                                           Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource MenuMutedIconBrush}"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Left" />
+                                <ContentPresenter x:Name="HeaderHost"
+                                                  Grid.Column="1"
+                                                  ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="GlyphText" Property="Text" Value="&#xE73E;" />
+                                <Setter TargetName="GlyphText" Property="Foreground" Value="#22C55E" />
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource MenuHoverBrush}" />
+                                <Setter TargetName="GlyphText" Property="Foreground" Value="{DynamicResource MenuForegroundBrush}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="Tag" Value="Danger" />
+                                    <Condition Property="IsHighlighted" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource MenuDangerHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource MenuDangerForegroundBrush}" />
+                                <Setter TargetName="GlyphText" Property="Foreground" Value="{DynamicResource MenuDangerForegroundBrush}" />
+                            </MultiTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Adaptive Fluent ToolTip -->
         <Style TargetType="ToolTip">
-            <Setter Property="Background" Value="#1E1E24" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="BorderBrush" Value="#333642" />
-            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="HasDropShadow" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Margin="2"
+                                CornerRadius="9"
+                                BorderBrush="{DynamicResource ToolTipOuterShadowBrush}"
+                                BorderThickness="1"
+                                Background="Transparent">
+                            <Border Padding="10,6"
+                                    CornerRadius="8"
+                                    Background="{DynamicResource ToolTipSurfaceBrush}"
+                                    BorderBrush="{DynamicResource ToolTipBorderBrush}"
+                                    BorderThickness="1">
+                                <ContentPresenter TextElement.Foreground="{DynamicResource ToolTipForegroundBrush}"
+                                                  TextElement.FontFamily="Segoe UI"
+                                                  TextElement.FontSize="12" />
+                            </Border>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>

@@ -1,5 +1,7 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using BatteryWidget.Models;
 using BatteryWidget.Providers;
@@ -10,6 +12,12 @@ namespace BatteryWidget;
 
 public partial class App : System.Windows.Application
 {
+    static App()
+    {
+        // Force WPF software rendering before any visual/HwndSource initializes so GPU/D3D9 driver DLLs are never loaded.
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+    }
+
     private AppSettings _settings = null!;
     private BatteryMonitorService _monitorService = null!;
     private TrayIconManager _trayManager = null!;
@@ -20,6 +28,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             WriteCrashLog("AppDomain", args.ExceptionObject as Exception);
         DispatcherUnhandledException += (_, args) =>
@@ -121,6 +130,10 @@ public partial class App : System.Windows.Application
         catch
         {
             // Background maintenance is strictly non-fatal
+        }
+        finally
+        {
+            MemoryTrimService.TrimWorkingSet(collectManaged: true);
         }
     }
 
@@ -250,6 +263,7 @@ public partial class App : System.Windows.Application
         finally
         {
             _isSettingsOpen = false;
+            MemoryTrimService.TrimWorkingSet(collectManaged: true);
         }
     }
 

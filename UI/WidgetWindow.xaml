@@ -59,74 +59,72 @@
     <Grid>
         <!-- Desktop Card Mode -->
         <Border x:Name="RootBorder"
-                Width="296"
-                CornerRadius="16"
-                Background="#F00D1017"
-                BorderBrush="#2EFFFFFF"
-                BorderThickness="1"
-                Padding="14,12"
-                Margin="10">
-            <Border.CacheMode>
-                <BitmapCache />
-            </Border.CacheMode>
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.55" Color="Black" />
-            </Border.Effect>
-
+                CornerRadius="17"
+                BorderBrush="#44000000"
+                BorderThickness="1.5"
+                Background="Transparent"
+                Margin="6">
             <Border.ContextMenu>
-                <ContextMenu Background="#181B24" Foreground="#F3F4F6" BorderBrush="#2D3343">
-                    <MenuItem Header="Şimdi Yenile" Click="Refresh_Click" />
-                    <MenuItem x:Name="AlwaysOnTopMenuItem" Header="Her Zaman Üstte" IsCheckable="True" Click="AlwaysOnTop_Click" />
-                    <MenuItem x:Name="DockToggleMenuItem" Header="Görev Çubuğuna Sabitle" Click="ToggleDock_Click" />
+                <ContextMenu>
+                    <MenuItem Header="Şimdi Yenile" Icon="&#xE72C;" Click="Refresh_Click" />
+                    <MenuItem x:Name="AlwaysOnTopMenuItem" Header="Her Zaman Üstte" Icon="&#xE840;" IsCheckable="True" Click="AlwaysOnTop_Click" />
+                    <MenuItem x:Name="DockToggleMenuItem" Header="Görev Çubuğuna Sabitle" Icon="&#xE718;" Click="ToggleDock_Click" />
                     <Separator />
-                    <MenuItem Header="Ayarlar &amp; HID Tanılama" Click="Settings_Click" />
-                    <MenuItem Header="Gizle (Sistem Tepsisi)" Click="Hide_Click" />
+                    <MenuItem Header="Ayarlar &amp; HID Tanılama" Icon="&#xE713;" Click="Settings_Click" />
+                    <MenuItem Header="Gizle (Sistem Tepsisi)" Icon="&#xED1A;" Click="Hide_Click" />
                     <Separator />
-                    <MenuItem Header="Çıkış" Click="Exit_Click" />
+                    <MenuItem Header="Çıkış" Icon="&#xE7E8;" Tag="Danger" Click="Exit_Click" />
                 </ContextMenu>
             </Border.ContextMenu>
 
-            <StackPanel>
-                <!-- Top Bar -->
-                <Grid Margin="2,0,2,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+            <Border Width="296"
+                    CornerRadius="16"
+                    Background="#F00D1017"
+                    BorderBrush="#2EFFFFFF"
+                    BorderThickness="1"
+                    Padding="14,12">
+                <StackPanel>
+                    <!-- Top Bar -->
+                    <Grid Margin="2,0,2,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
-                        <TextBlock Text="BATTERY DASHBOARD"
-                                   FontSize="10.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="#9CA3AF"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock Text="BATTERY DASHBOARD"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#9CA3AF"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
 
-                    <Button Grid.Column="1" Content="↻" ToolTip="Yenile" Style="{StaticResource IconBtn}" Click="Refresh_Click" />
-                    <Button Grid.Column="2" Content="⚙" ToolTip="Ayarlar &amp; HID Tanılama" Style="{StaticResource IconBtn}" Click="Settings_Click" />
-                </Grid>
+                        <Button Grid.Column="1" Content="↻" ToolTip="Yenile" Style="{StaticResource IconBtn}" Click="Refresh_Click" />
+                        <Button Grid.Column="2" Content="⚙" ToolTip="Ayarlar &amp; HID Tanılama" Style="{StaticResource IconBtn}" Click="Settings_Click" />
+                    </Grid>
 
-                <!-- Max 2 Side-by-side Radial Cards per page -->
-                <StackPanel x:Name="DevicesPanel" Orientation="Horizontal" HorizontalAlignment="Center" />
+                    <!-- Max 2 Side-by-side Radial Cards per page -->
+                    <StackPanel x:Name="DevicesPanel" Orientation="Horizontal" HorizontalAlignment="Center" />
 
-                <!-- Pagination Footer (visible when > 2 devices) -->
-                <StackPanel x:Name="PaginationPanel"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            Margin="0,6,0,0"
-                            Visibility="Collapsed" />
+                    <!-- Pagination Footer (visible when > 2 devices) -->
+                    <StackPanel x:Name="PaginationPanel"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Margin="0,6,0,0"
+                                Visibility="Collapsed" />
 
-                <!-- Empty State -->
-                <TextBlock x:Name="EmptyStateText"
-                           Text="Cihazlar taranıyor..."
-                           FontSize="12"
-                           Foreground="#9CA3AF"
-                           HorizontalAlignment="Center"
-                           Margin="0,10,0,8"
-                           Visibility="Visible" />
-            </StackPanel>
+                    <!-- Empty State -->
+                    <TextBlock x:Name="EmptyStateText"
+                               Text="Cihazlar taranıyor..."
+                               FontSize="12"
+                               Foreground="#9CA3AF"
+                               HorizontalAlignment="Center"
+                               Margin="0,10,0,8"
+                               Visibility="Visible" />
+                </StackPanel>
+            </Border>
         </Border>
 
         <!-- Transparent Horizontal Taskbar Dock Mode -->
@@ -138,14 +136,14 @@
                 Margin="0"
                 VerticalAlignment="Center">
             <Border.ContextMenu>
-                <ContextMenu Background="#181B24" Foreground="#F3F4F6" BorderBrush="#2D3343">
-                    <MenuItem Header="Şimdi Yenile" Click="Refresh_Click" />
-                    <MenuItem Header="Masaüstüne Ayır" Click="ToggleDock_Click" />
+                <ContextMenu>
+                    <MenuItem Header="Şimdi Yenile" Icon="&#xE72C;" Click="Refresh_Click" />
+                    <MenuItem Header="Masaüstüne Ayır" Icon="&#xE718;" Click="ToggleDock_Click" />
                     <Separator />
-                    <MenuItem Header="Ayarlar &amp; HID Tanılama" Click="Settings_Click" />
-                    <MenuItem Header="Gizle (Sistem Tepsisi)" Click="Hide_Click" />
+                    <MenuItem Header="Ayarlar &amp; HID Tanılama" Icon="&#xE713;" Click="Settings_Click" />
+                    <MenuItem Header="Gizle (Sistem Tepsisi)" Icon="&#xED1A;" Click="Hide_Click" />
                     <Separator />
-                    <MenuItem Header="Çıkış" Click="Exit_Click" />
+                    <MenuItem Header="Çıkış" Icon="&#xE7E8;" Tag="Danger" Click="Exit_Click" />
                 </ContextMenu>
             </Border.ContextMenu>
 

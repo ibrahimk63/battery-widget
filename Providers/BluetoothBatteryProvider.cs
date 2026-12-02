@@ -93,6 +93,9 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
     private static async Task<Dictionary<string, ConnectedBtDevice>> GetConnectedBluetoothAepMapAsync(CancellationToken ct)
     {
         var map = new Dictionary<string, ConnectedBtDevice>(StringComparer.OrdinalIgnoreCase);
+        if (!HasBluetoothHardware())
+            return map;
+
         string[] extraProps = ["System.Devices.Aep.ContainerId", "System.Devices.Aep.DeviceAddress"];
 
         try
@@ -162,49 +165,99 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
         return clean;
     }
 
-    private static List<(string ContainerId, byte BatteryPercent, string? FallbackName)> ReadRawPnpBluetoothBatteries(CancellationToken ct)
-    {
-        var list = new List<(string ContainerId, byte BatteryPercent, string? FallbackName)>();
-        IntPtr devInfoSet = SetupDiGetClassDevsW(IntPtr.Zero, null, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
-        if (devInfoSet == IntPtr.Zero || devInfoSet == new IntPtr(-1))
-            return list;
+    private static readonly string[] BluetoothPnPEnumerators = ["BTHENUM", "BTHLE", "BTHLEDEVICE"];
 
+    private static bool HasBluetoothHardware()
+    {
         try
         {
-            var devInfoData = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
-            uint index = 0;
-
-            while (SetupDiEnumDeviceInfo(devInfoSet, index++, ref devInfoData))
+            var findParams = new BLUETOOTH_FIND_RADIO_PARAMS
             {
-                ct.ThrowIfCancellationRequested();
-
-                if (!TryGetByteProperty(devInfoSet, ref devInfoData, DEVPKEY_Bluetooth_Battery, out byte battery))
-                    continue;
-
-                if (battery > 100)
-                    continue;
-
-                string? containerId = TryGetGuidProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_ContainerId);
-                if (string.IsNullOrWhiteSpace(containerId))
-                    continue;
-
-                string? fallbackName = TryGetStringProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_FriendlyName)
-                                       ?? TryGetStringProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_DeviceDesc);
-
-                list.Add((containerId, battery, fallbackName));
+                dwSize = (uint)Marshal.SizeOf<BLUETOOTH_FIND_RADIO_PARAMS>()
+            };
+            IntPtr hFind = BluetoothFindFirstRadio(ref findParams, out IntPtr hRadio);
+            if (hFind != IntPtr.Zero)
+            {
+                if (hRadio != IntPtr.Zero)
+                    CloseHandle(hRadio);
+                BluetoothFindRadioClose(hFind);
+                return true;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
         }
         catch
         {
-            // Ignore SetupAPI enumeration errors
+            // Fall through to PnP enumerator check if bthprops.cpl is unavailable
         }
-        finally
+
+        foreach (var enumerator in BluetoothPnPEnumerators)
         {
-            SetupDiDestroyDeviceInfoList(devInfoSet);
+            IntPtr devInfoSet = SetupDiGetClassDevsW(IntPtr.Zero, enumerator, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+            if (devInfoSet == IntPtr.Zero || devInfoSet == new IntPtr(-1))
+                continue;
+            try
+            {
+                var devInfoData = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+                if (SetupDiEnumDeviceInfo(devInfoSet, 0, ref devInfoData))
+                    return true;
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(devInfoSet);
+            }
+        }
+
+        return false;
+    }
+
+    private static List<(string ContainerId, byte BatteryPercent, string? FallbackName)> ReadRawPnpBluetoothBatteries(CancellationToken ct)
+    {
+        var list = new List<(string ContainerId, byte BatteryPercent, string? FallbackName)>();
+
+        foreach (var enumerator in BluetoothPnPEnumerators)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            IntPtr devInfoSet = SetupDiGetClassDevsW(IntPtr.Zero, enumerator, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+            if (devInfoSet == IntPtr.Zero || devInfoSet == new IntPtr(-1))
+                continue;
+
+            try
+            {
+                var devInfoData = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+                uint index = 0;
+
+                while (SetupDiEnumDeviceInfo(devInfoSet, index++, ref devInfoData))
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    if (!TryGetByteProperty(devInfoSet, ref devInfoData, DEVPKEY_Bluetooth_Battery, out byte battery))
+                        continue;
+
+                    if (battery > 100)
+                        continue;
+
+                    string? containerId = TryGetGuidProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_ContainerId);
+                    if (string.IsNullOrWhiteSpace(containerId))
+                        continue;
+
+                    string? fallbackName = TryGetStringProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_FriendlyName)
+                                           ?? TryGetStringProperty(devInfoSet, ref devInfoData, DEVPKEY_Device_DeviceDesc);
+
+                    list.Add((containerId, battery, fallbackName));
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Ignore SetupAPI enumeration errors
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(devInfoSet);
+            }
         }
 
         return list;
@@ -282,23 +335,35 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
             GattServiceUuids.Battery, cacheMode).AsTask(ct);
 
         if (servicesResult.Status != GattCommunicationStatus.Success || servicesResult.Services.Count == 0)
-            return null;
-
-        using var batteryService = servicesResult.Services[0];
-        var charsResult = await batteryService.GetCharacteristicsForUuidAsync(
-            GattCharacteristicUuids.BatteryLevel, cacheMode).AsTask(ct);
-
-        if (charsResult.Status != GattCommunicationStatus.Success || charsResult.Characteristics.Count == 0)
-            return null;
-
-        var readResult = await charsResult.Characteristics[0].ReadValueAsync(cacheMode).AsTask(ct);
-        if (readResult.Status == GattCommunicationStatus.Success && readResult.Value.Length > 0)
         {
-            using var reader = DataReader.FromBuffer(readResult.Value);
-            return Math.Clamp((int)reader.ReadByte(), 0, 100);
+            foreach (var svc in servicesResult.Services)
+                svc.Dispose();
+            return null;
         }
 
-        return null;
+        try
+        {
+            var batteryService = servicesResult.Services[0];
+            var charsResult = await batteryService.GetCharacteristicsForUuidAsync(
+                GattCharacteristicUuids.BatteryLevel, cacheMode).AsTask(ct);
+
+            if (charsResult.Status != GattCommunicationStatus.Success || charsResult.Characteristics.Count == 0)
+                return null;
+
+            var readResult = await charsResult.Characteristics[0].ReadValueAsync(cacheMode).AsTask(ct);
+            if (readResult.Status == GattCommunicationStatus.Success && readResult.Value.Length > 0)
+            {
+                using var reader = DataReader.FromBuffer(readResult.Value);
+                return Math.Clamp((int)reader.ReadByte(), 0, 100);
+            }
+
+            return null;
+        }
+        finally
+        {
+            foreach (var svc in servicesResult.Services)
+                svc.Dispose();
+        }
     }
 
     public static DeviceCategory GuessCategory(string? name)
@@ -386,6 +451,23 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
         public uint DevInst;
         public IntPtr Reserved;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BLUETOOTH_FIND_RADIO_PARAMS
+    {
+        public uint dwSize;
+    }
+
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    private static extern IntPtr BluetoothFindFirstRadio(ref BLUETOOTH_FIND_RADIO_PARAMS pbtfrp, out IntPtr phRadio);
+
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BluetoothFindRadioClose(IntPtr hFind);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr SetupDiGetClassDevsW(IntPtr ClassGuid, string? Enumerator, IntPtr hwndParent, uint Flags);

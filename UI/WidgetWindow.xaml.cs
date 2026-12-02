@@ -20,6 +20,47 @@ public partial class WidgetWindow : Window
 {
     private const int PageSize = 2;
 
+    private static readonly System.Windows.Media.FontFamily FontConsolasSegoe = new("Consolas, Segoe UI");
+    private static readonly System.Windows.Media.FontFamily FontSegoe = new("Segoe UI");
+
+    private static readonly SolidColorBrush TaskbarMutedDarkBrush = CreateFrozenBrush("#9CA3AF");
+    private static readonly SolidColorBrush TaskbarMutedLightBrush = CreateFrozenBrush("#4B5563");
+    private static readonly SolidColorBrush TaskbarSeparatorDarkBrush = CreateFrozenBrush("#36FFFFFF");
+    private static readonly SolidColorBrush TaskbarSeparatorLightBrush = CreateFrozenBrush("#33000000");
+    private static readonly SolidColorBrush TaskbarGlyphDarkBrush = CreateFrozenBrush("#F3F4F6");
+    private static readonly SolidColorBrush TaskbarGlyphLightBrush = CreateFrozenBrush("#111827");
+    private static readonly SolidColorBrush TaskbarNameDarkBrush = CreateFrozenBrush("#E5E7EB");
+    private static readonly SolidColorBrush PaginationActiveBrush = CreateFrozenBrush("#22C55E");
+    private static readonly SolidColorBrush PaginationInactiveBrush = CreateFrozenBrush("#4B5563");
+    private static readonly SolidColorBrush PaginationTextBrush = CreateFrozenBrush("#6B7280");
+    private static readonly SolidColorBrush CardBackgroundBrush = CreateFrozenBrush("#181C26");
+    private static readonly SolidColorBrush CardBorderBrush = CreateFrozenBrush("#26FFFFFF");
+    private static readonly SolidColorBrush RingTrackBrush = CreateFrozenBrush("#22FFFFFF");
+    private static readonly SolidColorBrush ChargingCyanBrush = CreateFrozenBrush("#38BDF8");
+    private static readonly SolidColorBrush BadgeConnectedBgBrush = CreateFrozenBrush("#1FFFFFFF");
+    private static readonly SolidColorBrush BadgeDisconnectedBgBrush = CreateFrozenBrush("#33F59E0B");
+    private static readonly SolidColorBrush BadgeDisconnectedFgBrush = CreateFrozenBrush("#FBBF24");
+    private static readonly SolidColorBrush BatteryMutedGrayBrush = CreateFrozenBrush("#6B7280");
+    private static readonly SolidColorBrush BatteryCriticalDarkBrush = CreateFrozenBrush("#EF4444");
+    private static readonly SolidColorBrush BatteryWarningDarkBrush = CreateFrozenBrush("#F59E0B");
+    private static readonly SolidColorBrush BatteryChargingLightBrush = CreateFrozenBrush("#0284C7");
+    private static readonly SolidColorBrush BatteryCriticalLightBrush = CreateFrozenBrush("#DC2626");
+    private static readonly SolidColorBrush BatteryWarningLightBrush = CreateFrozenBrush("#D97706");
+    private static readonly SolidColorBrush BatteryHealthyLightBrush = CreateFrozenBrush("#16A34A");
+    private static readonly SolidColorBrush PercentChargingLightBrush = CreateFrozenBrush("#0369A1");
+    private static readonly SolidColorBrush PercentCriticalDarkBrush = CreateFrozenBrush("#F87171");
+    private static readonly SolidColorBrush PercentCriticalLightBrush = CreateFrozenBrush("#B91C1C");
+    private static readonly SolidColorBrush PercentWarningLightBrush = CreateFrozenBrush("#B45309");
+    private static readonly SolidColorBrush PercentHealthyDarkBrush = CreateFrozenBrush("#4ADE80");
+    private static readonly SolidColorBrush PercentHealthyLightBrush = CreateFrozenBrush("#15803D");
+
+    private static SolidColorBrush CreateFrozenBrush(string hex)
+    {
+        var brush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        return brush;
+    }
+
     private readonly AppSettings _settings;
     private readonly BatteryMonitorService _monitorService;
     private readonly Action _onOpenSettings;
@@ -227,12 +268,14 @@ public partial class WidgetWindow : Window
 
     private void ApplyTaskbarThemeChrome()
     {
+        if (System.Windows.Application.Current is { Resources: not null } app)
+            FluentThemeManager.ApplyToResources(app.Resources, _useLightTaskbarTheme);
+
         string styleKey = _useLightTaskbarTheme ? "TaskbarHostBorderLightStyle" : "TaskbarHostBorderDarkStyle";
         if (TryFindResource(styleKey) is System.Windows.Style style)
             TaskbarRootBorder.Style = style;
 
-        var mutedBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(
-            _useLightTaskbarTheme ? "#4B5563" : "#9CA3AF"));
+        var mutedBrush = _useLightTaskbarTheme ? TaskbarMutedLightBrush : TaskbarMutedDarkBrush;
         TaskbarPageIndicator.Foreground = mutedBrush;
         TaskbarEmptyText.Foreground = mutedBrush;
     }
@@ -313,8 +356,7 @@ public partial class WidgetWindow : Window
                     {
                         Width = 1,
                         Height = 14,
-                        Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(
-                            _useLightTaskbarTheme ? "#33000000" : "#36FFFFFF")),
+                        Background = _useLightTaskbarTheme ? TaskbarSeparatorLightBrush : TaskbarSeparatorDarkBrush,
                         Margin = new Thickness(8, 0, 8, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     });
@@ -382,7 +424,7 @@ public partial class WidgetWindow : Window
         {
             Text = device.IconGlyph,
             FontSize = 12.5,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLight ? "#111827" : "#F3F4F6")),
+            Foreground = isLight ? TaskbarGlyphLightBrush : TaskbarGlyphDarkBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 4, 0)
         });
@@ -392,7 +434,7 @@ public partial class WidgetWindow : Window
             Text = TaskbarDockService.FormatShortDeviceName(device.Name, 14),
             FontSize = 11.5,
             FontWeight = isLight ? FontWeights.SemiBold : FontWeights.Medium,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLight ? "#111827" : "#E5E7EB")),
+            Foreground = isLight ? TaskbarGlyphLightBrush : TaskbarNameDarkBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 5, 0)
         });
@@ -401,7 +443,7 @@ public partial class WidgetWindow : Window
         row.Children.Add(new TextBlock
         {
             Text = percentDisplay,
-            FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI"),
+            FontFamily = FontConsolasSegoe,
             FontSize = 12,
             FontWeight = FontWeights.Bold,
             Foreground = percentColor,
@@ -440,8 +482,7 @@ public partial class WidgetWindow : Window
                 Height = 6,
                 Margin = new Thickness(3, 0, 3, 0),
                 Cursor = System.Windows.Input.Cursors.Hand,
-                Fill = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(
-                    isActive ? "#22C55E" : "#4B5563"))
+                Fill = isActive ? PaginationActiveBrush : PaginationInactiveBrush
             };
             dot.MouseLeftButtonDown += (_, e) =>
             {
@@ -456,7 +497,7 @@ public partial class WidgetWindow : Window
         {
             Text = $"  {_currentPage + 1}/{totalPages} (↕)",
             FontSize = 9.5,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#6B7280")),
+            Foreground = PaginationTextBrush,
             VerticalAlignment = VerticalAlignment.Center
         });
     }
@@ -468,8 +509,8 @@ public partial class WidgetWindow : Window
         var card = new Border
         {
             Width = 124,
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#181C26")),
-            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#26FFFFFF")),
+            Background = CardBackgroundBrush,
+            BorderBrush = CardBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(10, 12, 10, 10),
@@ -493,7 +534,7 @@ public partial class WidgetWindow : Window
         {
             Width = 68,
             Height = 68,
-            Stroke = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#22FFFFFF")),
+            Stroke = RingTrackBrush,
             StrokeThickness = 6
         });
 
@@ -515,7 +556,7 @@ public partial class WidgetWindow : Window
         centerStack.Children.Add(new TextBlock
         {
             Text = device.PercentText,
-            FontFamily = new System.Windows.Media.FontFamily(isQualitative ? "Segoe UI" : "Consolas, Segoe UI"),
+            FontFamily = isQualitative ? FontSegoe : FontConsolasSegoe,
             FontSize = isQualitative ? 12.5 : 17,
             FontWeight = FontWeights.Bold,
             Foreground = WpfBrushes.White,
@@ -529,7 +570,7 @@ public partial class WidgetWindow : Window
                 Text = "⚡ ŞARJ",
                 FontSize = 8.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#38BDF8")),
+                Foreground = ChargingCyanBrush,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center
             });
         }
@@ -543,7 +584,7 @@ public partial class WidgetWindow : Window
             Text = $"{device.IconGlyph} {device.Name}",
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F3F4F6")),
+            Foreground = TaskbarGlyphDarkBrush,
             TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             MaxWidth = 104,
@@ -557,8 +598,7 @@ public partial class WidgetWindow : Window
 
         var badge = new Border
         {
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(
-                device.IsConnected ? "#1FFFFFFF" : "#33F59E0B")),
+            Background = device.IsConnected ? BadgeConnectedBgBrush : BadgeDisconnectedBgBrush,
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(0, 5, 0, 0),
@@ -568,8 +608,7 @@ public partial class WidgetWindow : Window
                 Text = badgeText,
                 FontSize = 9.5,
                 FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(
-                    device.IsConnected ? "#9CA3AF" : "#FBBF24"))
+                Foreground = device.IsConnected ? TaskbarMutedDarkBrush : BadgeDisconnectedFgBrush
             }
         };
 
@@ -582,45 +621,63 @@ public partial class WidgetWindow : Window
 
     private System.Windows.Controls.ContextMenu BuildContextMenu(DeviceBatteryInfo? device, bool isDocked)
     {
-        var menu = new System.Windows.Controls.ContextMenu
-        {
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#181B24")),
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F3F4F6")),
-            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#2D3343"))
-        };
+        var menu = new System.Windows.Controls.ContextMenu();
 
         if (device is not null)
         {
-            var hideDeviceItem = new System.Windows.Controls.MenuItem { Header = "Bu Cihazı Kaldır / Gizle" };
+            var hideDeviceItem = new System.Windows.Controls.MenuItem
+            {
+                Header = FluentThemeManager.FormatHideDeviceHeader(device.Name),
+                Icon = "\uE74D",
+                Tag = "Danger"
+            };
             hideDeviceItem.Click += (_, _) => _monitorService.HideDevice(device.Id, device.Name);
             menu.Items.Add(hideDeviceItem);
             menu.Items.Add(new System.Windows.Controls.Separator());
         }
 
-        var refreshItem = new System.Windows.Controls.MenuItem { Header = "Şimdi Yenile" };
+        var refreshItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "Şimdi Yenile",
+            Icon = "\uE72C"
+        };
         refreshItem.Click += (_, _) => _ = _monitorService.PollNowAsync();
         menu.Items.Add(refreshItem);
 
         var dockItem = new System.Windows.Controls.MenuItem
         {
-            Header = isDocked ? "Masaüstüne Ayır" : "Görev Çubuğuna Sabitle"
+            Header = isDocked ? "Masaüstüne Ayır" : "Görev Çubuğuna Sabitle",
+            Icon = "\uE718"
         };
         dockItem.Click += (_, _) => ToggleTaskbarDock();
         menu.Items.Add(dockItem);
 
         menu.Items.Add(new System.Windows.Controls.Separator());
 
-        var settingsItem = new System.Windows.Controls.MenuItem { Header = "Ayarlar & HID Tanılama" };
+        var settingsItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "Ayarlar & HID Tanılama",
+            Icon = "\uE713"
+        };
         settingsItem.Click += (_, _) => _onOpenSettings();
         menu.Items.Add(settingsItem);
 
-        var hideWidgetItem = new System.Windows.Controls.MenuItem { Header = "Gizle (Sistem Tepsisi)" };
+        var hideWidgetItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "Gizle (Sistem Tepsisi)",
+            Icon = "\uED1A"
+        };
         hideWidgetItem.Click += (_, _) => ToggleUserVisibility();
         menu.Items.Add(hideWidgetItem);
 
         menu.Items.Add(new System.Windows.Controls.Separator());
 
-        var exitItem = new System.Windows.Controls.MenuItem { Header = "Çıkış" };
+        var exitItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "Çıkış",
+            Icon = "\uE7E8",
+            Tag = "Danger"
+        };
         exitItem.Click += (_, _) => _onExit();
         menu.Items.Add(exitItem);
 
@@ -668,14 +725,14 @@ public partial class WidgetWindow : Window
     {
         int effective = device.EffectiveRingPercent;
         if (!device.IsConnected || effective < 0)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#6B7280"));
+            return BatteryMutedGrayBrush;
         if (device.IsCharging)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#38BDF8"));
+            return ChargingCyanBrush;
         if (effective <= 25 && (device.BatteryPercent <= 15 || string.Equals(device.DisplayLevelText, "Düşük", StringComparison.OrdinalIgnoreCase) || string.Equals(device.DisplayLevelText, "Boş", StringComparison.OrdinalIgnoreCase)))
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#EF4444"));
+            return BatteryCriticalDarkBrush;
         if (effective <= 35)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F59E0B"));
-        return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#22C55E"));
+            return BatteryWarningDarkBrush;
+        return PaginationActiveBrush;
     }
 
     private static WpfBrush GetTaskbarAccentBrush(DeviceBatteryInfo device, bool isLightTaskbar)
@@ -685,28 +742,28 @@ public partial class WidgetWindow : Window
 
         int effective = device.EffectiveRingPercent;
         if (!device.IsConnected || effective < 0)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#6B7280"));
+            return BatteryMutedGrayBrush;
         if (device.IsCharging)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#0284C7"));
+            return BatteryChargingLightBrush;
         if (effective <= 25 && (device.BatteryPercent <= 15 || string.Equals(device.DisplayLevelText, "Düşük", StringComparison.OrdinalIgnoreCase) || string.Equals(device.DisplayLevelText, "Boş", StringComparison.OrdinalIgnoreCase)))
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#DC2626"));
+            return BatteryCriticalLightBrush;
         if (effective <= 35)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#D97706"));
-        return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#16A34A"));
+            return BatteryWarningLightBrush;
+        return BatteryHealthyLightBrush;
     }
 
     private static WpfBrush GetTaskbarPercentBrush(DeviceBatteryInfo device, bool isLightTaskbar)
     {
         int effective = device.EffectiveRingPercent;
         if (!device.IsConnected || effective < 0)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLightTaskbar ? "#4B5563" : "#9CA3AF"));
+            return isLightTaskbar ? TaskbarMutedLightBrush : TaskbarMutedDarkBrush;
         if (device.IsCharging)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLightTaskbar ? "#0369A1" : "#38BDF8"));
+            return isLightTaskbar ? PercentChargingLightBrush : ChargingCyanBrush;
         if (effective <= 25 && (device.BatteryPercent <= 15 || string.Equals(device.DisplayLevelText, "Düşük", StringComparison.OrdinalIgnoreCase) || string.Equals(device.DisplayLevelText, "Boş", StringComparison.OrdinalIgnoreCase)))
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLightTaskbar ? "#B91C1C" : "#F87171"));
+            return isLightTaskbar ? PercentCriticalLightBrush : PercentCriticalDarkBrush;
         if (effective <= 35)
-            return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLightTaskbar ? "#B45309" : "#FBBF24"));
-        return new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isLightTaskbar ? "#15803D" : "#4ADE80"));
+            return isLightTaskbar ? PercentWarningLightBrush : BadgeDisconnectedFgBrush;
+        return isLightTaskbar ? PercentHealthyLightBrush : PercentHealthyDarkBrush;
     }
 
     private void EnterTaskbarDockMode(double desiredLeft, bool save, TaskbarSnapshot? explicitSnapshot = null)

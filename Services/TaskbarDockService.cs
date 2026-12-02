@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Interop;
@@ -228,46 +227,13 @@ public static partial class TaskbarDockService
         try
         {
             var (scaleX, scaleY) = GetScaleFromDevice(referenceVisual);
-            var candidates = new List<(IntPtr Hwnd, bool IsPrimary, ScreenRect TaskbarDip, ScreenRect MonitorDip, bool IsVisible)>();
+            var candidates = new List<(IntPtr Hwnd, bool IsPrimary, ScreenRect TaskbarDip, ScreenRect MonitorDip, bool IsVisible)>(4);
 
-            EnumWindows((hwnd, _) =>
-            {
-                var sb = new StringBuilder(64);
-                if (GetClassName(hwnd, sb, sb.Capacity) == 0)
-                    return true;
-
-                string cls = sb.ToString();
-                bool isPrimary = string.Equals(cls, "Shell_TrayWnd", StringComparison.Ordinal);
-                bool isSecondary = !isPrimary && string.Equals(cls, "Shell_SecondaryTrayWnd", StringComparison.Ordinal);
-                if (!isPrimary && !isSecondary)
-                    return true;
-
-                if (!GetWindowRect(hwnd, out var rect))
-                    return true;
-
-                var taskbarDip = new ScreenRect(
-                    rect.Left * scaleX,
-                    rect.Top * scaleY,
-                    rect.Right * scaleX,
-                    rect.Bottom * scaleY);
-
-                var monitorDip = GetMonitorBoundsDip(hwnd, scaleX, scaleY, taskbarDip);
-                bool isVisible = IsWindowVisible(hwnd);
-                candidates.Add((hwnd, isPrimary, taskbarDip, monitorDip, isVisible));
-                return true;
-            }, IntPtr.Zero);
+            CollectTaskbarWindowsByClass("Shell_TrayWnd", isPrimary: true, scaleX, scaleY, candidates);
+            CollectTaskbarWindowsByClass("Shell_SecondaryTrayWnd", isPrimary: false, scaleX, scaleY, candidates);
 
             if (candidates.Count == 0)
-            {
-                IntPtr primaryHwnd = FindWindow("Shell_TrayWnd", null);
-                if (primaryHwnd == IntPtr.Zero || !GetWindowRect(primaryHwnd, out var rect))
-                    return new TaskbarSnapshot(false, false, default, default, false);
-
-                var tbDip = new ScreenRect(rect.Left * scaleX, rect.Top * scaleY, rect.Right * scaleX, rect.Bottom * scaleY);
-                var monDip = GetMonitorBoundsDip(primaryHwnd, scaleX, scaleY, tbDip);
-                bool vis = IsWindowVisible(primaryHwnd);
-                return new TaskbarSnapshot(true, vis, tbDip, monDip, IsTaskbarAutoHidden(tbDip, monDip));
-            }
+                return new TaskbarSnapshot(false, false, default, default, false);
 
             var chosen = candidates[0];
             if (double.IsNaN(pointXDip) || double.IsNaN(pointYDip))
@@ -374,6 +340,31 @@ public static partial class TaskbarDockService
         }
     }
 
+    private static void CollectTaskbarWindowsByClass(
+        string className,
+        bool isPrimary,
+        double scaleX,
+        double scaleY,
+        List<(IntPtr Hwnd, bool IsPrimary, ScreenRect TaskbarDip, ScreenRect MonitorDip, bool IsVisible)> candidates)
+    {
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = FindWindowExW(IntPtr.Zero, hwnd, className, null)) != IntPtr.Zero)
+        {
+            if (!GetWindowRect(hwnd, out var rect))
+                continue;
+
+            var taskbarDip = new ScreenRect(
+                rect.Left * scaleX,
+                rect.Top * scaleY,
+                rect.Right * scaleX,
+                rect.Bottom * scaleY);
+
+            var monitorDip = GetMonitorBoundsDip(hwnd, scaleX, scaleY, taskbarDip);
+            bool isVisible = IsWindowVisible(hwnd);
+            candidates.Add((hwnd, isPrimary, taskbarDip, monitorDip, isVisible));
+        }
+    }
+
     private static ScreenRect GetMonitorBoundsDip(IntPtr hwnd, double scaleX, double scaleY, ScreenRect fallback)
     {
         try
@@ -434,8 +425,6 @@ public static partial class TaskbarDockService
             : SetWindowLong32(hwnd, index, (int)value);
     }
 
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect
     {
@@ -461,14 +450,12 @@ public static partial class TaskbarDockService
         public uint DwFlags;
     }
 
-    [DllImport("user32.dll")]
-    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr FindWindow(string lpClassName, string? lpWindowName);
+    private static extern IntPtr FindWindowExW(
+        IntPtr hWndParent,
+        IntPtr hWndChildAfter,
+        string? lpszClass,
+        string? lpszWindow);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hWnd, out Rect lpRect);
