@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-02T08:27:26.542Z",
+  "updatedAt": "2026-12-03T17:47:09.200Z",
   "reportEndpointUrl": "https://battery-widget.ibrqhimklc.workers.dev",
   "profiles": [
     {
@@ -144,6 +144,28 @@
       "vendorIdHex": "0x3554",
       "productIdsHex": [
         "0xF512"
+      ],
+      "usagePageHex": "0xFF02",
+      "queryPacketHex": "08 03",
+      "useFeatureReport": false,
+      "readPassiveInput": false,
+      "expectedReportId": 8,
+      "batteryByteIndex": 6,
+      "batteryMask": 255,
+      "chargingByteIndex": 7,
+      "chargingEqualsValue": 1,
+      "voltageHighByteIndex": 8,
+      "voltageLowByteIndex": 9,
+      "checksumMode": "Compx55",
+      "checksumByteIndex": 16,
+      "maxBatteryValue": 100
+    },
+    {
+      "name": "Wireless mouse 1k dongle",
+      "category": "Mouse",
+      "vendorIdHex": "0x373B",
+      "productIdsHex": [
+        "0x1085"
       ],
       "usagePageHex": "0xFF02",
       "queryPacketHex": "08 03",
