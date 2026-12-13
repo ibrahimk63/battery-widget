@@ -2,77 +2,182 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Battery Widget — Ayarlar"
-        Width="700"
-        Height="600"
-        MinWidth="660"
-        MinHeight="540"
+        Width="760"
+        Height="580"
+        MinWidth="680"
+        MinHeight="500"
         WindowStartupLocation="CenterScreen"
-        Background="#0F1117"
-        Foreground="#F3F4F6"
+        Background="{DynamicResource SettingsWindowBgBrush}"
+        Foreground="{DynamicResource SettingsTextPrimaryBrush}"
         ResizeMode="CanResize">
 
     <Window.Resources>
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#E5E7EB" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
             <Setter Property="FontSize" Value="13" />
         </Style>
 
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#F3F4F6" />
+        <Style x:Key="PageTitleText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style x:Key="CardTitleText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style x:Key="RowLabelText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-
-        <Style x:Key="SectionCard" TargetType="Border">
-            <Setter Property="Background" Value="#141821" />
-            <Setter Property="BorderBrush" Value="#252C3D" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="14,12" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-        </Style>
-
-        <Style x:Key="InfoBanner" TargetType="Border">
-            <Setter Property="Background" Value="#111D2C" />
-            <Setter Property="BorderBrush" Value="#1E3A5F" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="12,10" />
-            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
         <Style x:Key="SubHintText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#9CA3AF" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextSecondaryBrush}" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
 
-        <Style x:Key="SectionTitleText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#F9FAFB" />
-            <Setter Property="FontSize" Value="13.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SettingsCardBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,0,0,12" />
         </Style>
 
-        <Style x:Key="DarkTextBox" TargetType="TextBox">
-            <Setter Property="Background" Value="#0D1017" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="CaretBrush" Value="#22C55E" />
-            <Setter Property="BorderBrush" Value="#374151" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="8,5" />
-            <Setter Property="FontSize" Value="12.5" />
+        <Style x:Key="RowDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource SettingsDividerBrush}" />
+            <Setter Property="Margin" Value="0,10,0,10" />
         </Style>
 
-        <Style x:Key="DarkButton" TargetType="Button">
-            <Setter Property="Background" Value="#232836" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="BorderBrush" Value="#374151" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,7" />
+        <Style x:Key="ToggleSwitchStyle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track"
+                                Width="40"
+                                Height="22"
+                                CornerRadius="11"
+                                Background="{DynamicResource SettingsToggleOffTrackBrush}"
+                                Padding="3">
+                            <Ellipse x:Name="Thumb"
+                                     Width="16"
+                                     Height="16"
+                                     HorizontalAlignment="Left"
+                                     Fill="{DynamicResource SettingsToggleThumbBrush}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource SettingsAccentBrush}" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NavRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="8"
+                                Padding="12,9">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="4" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="Pill"
+                                        Grid.Column="0"
+                                        Width="3"
+                                        Height="16"
+                                        CornerRadius="1.5"
+                                        Background="{DynamicResource SettingsAccentBrush}"
+                                        Visibility="Collapsed"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0" />
+                                <ContentPresenter Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Margin="8,0,0,0" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsNavHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsNavSelectedBrush}" />
+                                <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SegmentedRadioStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextSecondaryBrush}" />
             <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="6"
+                                Padding="12,6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsAccentBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource SettingsAccentTextBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FluentButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource SettingsControlBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsControlBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -81,17 +186,14 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
+                                CornerRadius="7"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2F364A" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3B4258" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
@@ -102,28 +204,23 @@
             </Setter>
         </Style>
 
-        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
-            <Setter Property="Background" Value="#22C55E" />
-            <Setter Property="Foreground" Value="#09110D" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource FluentButton}">
+            <Setter Property="Background" Value="{DynamicResource SettingsAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsAccentTextBrush}" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
+                                CornerRadius="7"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#34D399" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#16A34A" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsAccentHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
@@ -134,92 +231,56 @@
             </Setter>
         </Style>
 
-        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
-            <Setter Property="Background" Value="#2C1B20" />
-            <Setter Property="BorderBrush" Value="#7F1D1D" />
-            <Setter Property="Foreground" Value="#FCA5A5" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3D222A" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#4C2630" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource FluentButton}">
+            <Setter Property="Background" Value="{DynamicResource SettingsDangerBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsDangerBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsDangerTextBrush}" />
         </Style>
 
-        <Style x:Key="ActionCardButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="12,9" />
-        </Style>
-
-        <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="#9CA3AF" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Padding" Value="14,9" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="8,8,0,0" Padding="{TemplateBinding Padding}" Margin="0,0,4,0">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#181C26" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="DarkComboBoxItem" TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="#141821" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="Padding" Value="10,6" />
-            <Style.Triggers>
-                <Trigger Property="IsHighlighted" Value="True">
-                    <Setter Property="Background" Value="#243247" />
-                    <Setter Property="Foreground" Value="#FFFFFF" />
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#1E293B" />
-                    <Setter Property="Foreground" Value="#FFFFFF" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="DarkComboBox" TargetType="ComboBox">
-            <Setter Property="Background" Value="#0D1017" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="BorderBrush" Value="#374151" />
+        <Style x:Key="FluentTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource SettingsControlBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource SettingsAccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsControlBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Padding" Value="8,5" />
             <Setter Property="FontSize" Value="12.5" />
+        </Style>
+
+        <Style x:Key="FluentComboBoxItem" TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="{DynamicResource SettingsCardBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                Margin="2,1">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsNavSelectedBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FluentComboBox" TargetType="ComboBox">
+            <Setter Property="Background" Value="{DynamicResource SettingsControlBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsControlBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource FluentComboBoxItem}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
@@ -238,7 +299,7 @@
                                                 Background="{TemplateBinding Background}"
                                                 BorderBrush="{TemplateBinding BorderBrush}"
                                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                                CornerRadius="8">
+                                                CornerRadius="7">
                                             <Grid Margin="10,6">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -246,7 +307,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="1"
                                                            Text="▾"
-                                                           Foreground="#9CA3AF"
+                                                           Foreground="{DynamicResource SettingsTextSecondaryBrush}"
                                                            FontSize="12"
                                                            VerticalAlignment="Center"
                                                            Margin="8,0,0,0" />
@@ -254,7 +315,7 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#4B5563" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -268,7 +329,7 @@
                                               Margin="10,6,28,6"
                                               VerticalAlignment="Center"
                                               HorizontalAlignment="Left"
-                                              TextElement.Foreground="#F3F4F6" />
+                                              TextElement.Foreground="{DynamicResource SettingsTextPrimaryBrush}" />
 
                             <Popup x:Name="Popup"
                                    Placement="Bottom"
@@ -280,8 +341,8 @@
                                       SnapsToDevicePixels="True"
                                       MinWidth="{TemplateBinding ActualWidth}"
                                       MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                    <Border Background="#141821"
-                                            BorderBrush="#374151"
+                                    <Border Background="{DynamicResource SettingsCardBgBrush}"
+                                            BorderBrush="{DynamicResource SettingsCardBorderBrush}"
                                             BorderThickness="1"
                                             CornerRadius="8"
                                             Margin="0,4,0,0"
@@ -298,23 +359,94 @@
             </Setter>
         </Style>
 
-        <Style x:Key="DarkListBoxItem" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#E5E7EB" />
-            <Setter Property="Padding" Value="8,5" />
+        <Style x:Key="FluentListBoxItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="Padding" Value="8,6" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
                             <ContentPresenter VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1F2738" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#243247" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SettingsNavSelectedBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FluentExpander" TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <Border Background="{DynamicResource SettingsCardBgBrush}"
+                                BorderBrush="{DynamicResource SettingsCardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <StackPanel>
+                                <ToggleButton x:Name="HeaderSite"
+                                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Content="{TemplateBinding Header}"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                              Cursor="Hand"
+                                              Focusable="False">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="HdrBd"
+                                                    Background="Transparent"
+                                                    CornerRadius="10"
+                                                    Padding="16,13">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                      VerticalAlignment="Center" />
+                                                    <TextBlock x:Name="Chevron"
+                                                               Grid.Column="1"
+                                                               Text="▸"
+                                                               FontSize="13"
+                                                               Foreground="{DynamicResource SettingsTextSecondaryBrush}"
+                                                               VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="HdrBd" Property="Background" Value="{DynamicResource SettingsNavHoverBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Chevron" Property="Text" Value="▾" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+
+                                <Border x:Name="ContentDivider"
+                                        Height="1"
+                                        Background="{DynamicResource SettingsDividerBrush}"
+                                        Visibility="Collapsed" />
+
+                                <ContentPresenter x:Name="ExpandSite"
+                                                  Visibility="Collapsed"
+                                                  Margin="16,12,16,14" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ContentDivider" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -323,546 +455,704 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="18">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="192" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <Grid Grid.Row="0" Margin="2,0,2,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="Ayarlar" FontSize="18" FontWeight="SemiBold" Foreground="#F9FAFB" />
-                <TextBlock Text="Pil göstergesinin görünümünü, cihazlarınızı ve sorun giderme araçlarını buradan kolayca yönetebilirsiniz."
+        <!-- Left Navigation Rail -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource SettingsSidebarBgBrush}"
+                BorderBrush="{DynamicResource SettingsDividerBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="14,18">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="6,0,6,20">
+                    <TextBlock Text="Battery Widget"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SettingsTextPrimaryBrush}" />
+                    <TextBlock x:Name="VersionText"
+                               Text="v1.4.2"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SettingsTextSecondaryBrush}"
+                               Margin="0,2,0,0" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1">
+                    <RadioButton x:Name="NavGeneralRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioButtonStyle}"
+                                 IsChecked="True"
+                                 Checked="NavSection_Checked">
+                        <TextBlock Text="Genel" />
+                    </RadioButton>
+
+                    <RadioButton x:Name="NavDevicesRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioButtonStyle}"
+                                 Checked="NavSection_Checked">
+                        <Grid Width="128">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Cihazlarım" VerticalAlignment="Center" />
+                            <Border x:Name="DevicesCountBadge"
+                                    Grid.Column="1"
+                                    Background="{DynamicResource SettingsControlBgBrush}"
+                                    BorderBrush="{DynamicResource SettingsControlBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Padding="6,1"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="DevicesCountText"
+                                           Text="0"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource SettingsTextSecondaryBrush}" />
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+
+                    <RadioButton x:Name="NavAdvancedRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource NavRadioButtonStyle}"
+                                 Checked="NavSection_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Gelişmiş" VerticalAlignment="Center" />
+                            <Ellipse x:Name="UpdateNavDot"
+                                     Width="7"
+                                     Height="7"
+                                     Fill="{DynamicResource SettingsAccentBrush}"
+                                     Margin="8,0,0,0"
+                                     VerticalAlignment="Center"
+                                     Visibility="Collapsed" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <TextBlock Grid.Row="2"
+                           Text="Değişiklikler anında kaydedilir"
                            Style="{StaticResource SubHintText}"
-                           FontSize="12"
-                           Margin="0,3,0,0" />
-            </StackPanel>
-            <Button x:Name="UpdateBadgeBtn"
-                    Grid.Column="1"
-                    Visibility="Collapsed"
-                    Style="{StaticResource AccentButton}"
-                    Click="OpenUpdateUrl_Click"
-                    Padding="12,6"
-                    VerticalAlignment="Center"
-                    Content="Yeni Sürüm Mevcut" />
-        </Grid>
+                           FontSize="11"
+                           Margin="6,0,6,0" />
+            </Grid>
+        </Border>
 
-        <TabControl Grid.Row="1" Background="#181C26" BorderBrush="#262C3D" BorderThickness="1" Padding="14">
-            <TabItem Header="Genel Ayarlar">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
-                    <StackPanel>
-                        <Border Style="{StaticResource SectionCard}">
-                            <StackPanel>
-                                <TextBlock Text="Görünüm ve Başlangıç" Style="{StaticResource SectionTitleText}" />
+        <!-- Right Content Pane -->
+        <Grid Grid.Column="1" Margin="24,20,24,20">
+            <!-- Section 1: Genel -->
+            <ScrollViewer x:Name="GeneralSection"
+                          VerticalScrollBarVisibility="Auto"
+                          Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock Text="Genel" Style="{StaticResource PageTitleText}" />
+                    <TextBlock Text="Widget görünümünü, başlangıcı ve pil bildirimlerini düzenleyin."
+                               Style="{StaticResource SubHintText}"
+                               Margin="0,3,0,16" />
 
-                                <CheckBox x:Name="AlwaysOnTopCheck" Content="Widget her zaman üstte dursun" />
-                                <TextBlock Text="Açık olduğunda pil penceresi diğer pencerelerin üzerinde sabit kalır. Tam ekran oyunlarda rahatsız ederse kapatabilirsiniz."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,12" />
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Görünüm" Style="{StaticResource CardTitleText}" />
 
-                                <CheckBox x:Name="DockToTaskbarCheck" Content="Görev çubuğuna sabitle (yatay şerit modu)" />
-                                <TextBlock Text="Widget'ı görev çubuğu üzerinde şeffaf ve isimli yatay pil şeridi olarak gösterir. Widget'ı görev çubuğuna sürükleyip bırakarak da geçiş yapabilirsiniz."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,10" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Gösterim Modu" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Masaüstü penceresi veya görev çubuğu şeridi" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource SettingsControlBgBrush}"
+                                        BorderBrush="{DynamicResource SettingsControlBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="ModeDesktopRadio"
+                                                     GroupName="DisplayMode"
+                                                     Content="Masaüstü Widget'ı"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="DisplayMode_Changed" />
+                                        <RadioButton x:Name="ModeTaskbarRadio"
+                                                     GroupName="DisplayMode"
+                                                     Content="Görev Çubuğu Şeridi"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="DisplayMode_Changed" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
 
-                                <Grid Margin="22,0,0,12">
+                            <StackPanel x:Name="DesktopAlwaysOnTopRow">
+                                <Border Style="{StaticResource RowDivider}" />
+                                <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="175" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Görev Çubuğu Teması:" VerticalAlignment="Center" FontWeight="Medium" FontSize="12.5" />
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Her zaman üstte tut" Style="{StaticResource RowLabelText}" />
+                                        <TextBlock Text="Diğer pencerelerin üzerinde sabit kalır" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="AlwaysOnTopToggle"
+                                              Grid.Column="1"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              Click="LiveGeneralSetting_Changed" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel x:Name="DesktopOpacityRow">
+                                <Border Style="{StaticResource RowDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Saydamlık" Style="{StaticResource RowLabelText}" />
+                                    <Slider x:Name="OpacitySlider"
+                                            Grid.Column="1"
+                                            Minimum="0.4"
+                                            Maximum="1.0"
+                                            TickFrequency="0.05"
+                                            IsSnapToTickEnabled="True"
+                                            ValueChanged="OpacitySlider_ValueChanged"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock x:Name="OpacityValueText"
+                                               Grid.Column="2"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               FontWeight="SemiBold" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel x:Name="TaskbarThemeRow" Visibility="Collapsed">
+                                <Border Style="{StaticResource RowDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="210" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Görev çubuğu teması" Style="{StaticResource RowLabelText}" />
+                                        <TextBlock Text="Yazı rengi kontrastını seçin" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                    </StackPanel>
                                     <ComboBox x:Name="TaskbarThemeCombo"
                                               Grid.Column="1"
-                                              Style="{StaticResource DarkComboBox}"
-                                              ItemContainerStyle="{StaticResource DarkComboBoxItem}">
-                                        <ComboBoxItem Content="Otomatik (Windows görev çubuğu temasını algıla)" Tag="Auto" />
-                                        <ComboBoxItem Content="Koyu Görev Çubuğu (Açık renk yazı)" Tag="Dark" />
-                                        <ComboBoxItem Content="Beyaz / Açık Görev Çubuğu (Koyu renk yazı)" Tag="Light" />
+                                              Style="{StaticResource FluentComboBox}"
+                                              SelectionChanged="TaskbarThemeCombo_SelectionChanged"
+                                              VerticalAlignment="Center">
+                                        <ComboBoxItem Content="Otomatik" Tag="Auto" />
+                                        <ComboBoxItem Content="Koyu" Tag="Dark" />
+                                        <ComboBoxItem Content="Açık" Tag="Light" />
                                     </ComboBox>
                                 </Grid>
-
-                                <CheckBox x:Name="StartWithWindowsCheck" Content="Bilgisayar açıldığında otomatik başlat" />
-                                <TextBlock Text="Windows açılışında sistem tepsisinde (sağ alt) kendiliğinden çalışır."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,14" />
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="190" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="56" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Widget Saydamlığı:" VerticalAlignment="Center" FontWeight="Medium" />
-                                    <Slider x:Name="OpacitySlider" Grid.Column="1" Minimum="0.4" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Slider_ValueChanged" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="OpacityValueText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#F3F4F6" FontWeight="SemiBold" />
-                                </Grid>
-                                <TextBlock Text="Masaüstündeki pil penceresinin ne kadar şeffaf görüneceğini ayarlar."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,3,0,0" />
                             </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}">
-                            <StackPanel>
-                                <TextBlock Text="Pil Bildirimleri ve Performans" Style="{StaticResource SectionTitleText}" />
-
-                                <CheckBox x:Name="LowBatteryNotifCheck" Content="Pil azaldığında Windows bildirimi gönder" />
-                                <TextBlock Text="Herhangi bir cihazın şarjı aşağıdaki seviyenin altına düştüğünde uyarı verir."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,14" />
-
-                                <Grid Margin="0,0,0,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="190" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="56" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Düşük Pil Uyarı Seviyesi:" VerticalAlignment="Center" FontWeight="Medium" />
-                                    <Slider x:Name="ThresholdSlider" Grid.Column="1" Minimum="5" Maximum="40" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="Slider_ValueChanged" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="ThresholdValueText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#22C55E" FontWeight="SemiBold" />
-                                </Grid>
-                                <TextBlock Text="Bildirimin hangi pil yüzdesinde tetikleneceğini belirler."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,2,0,14" />
-
-                                <Grid Margin="0,0,0,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="190" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="56" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Pil Yenileme Sıklığı:" VerticalAlignment="Center" FontWeight="Medium" />
-                                    <Slider x:Name="IntervalSlider" Grid.Column="1" Minimum="0" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Slider_ValueChanged" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="IntervalValueText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#38BDF8" FontWeight="SemiBold" />
-                                </Grid>
-                                <TextBlock Text="Cihazların şarjının ne sıklıkla kontrol edileceğini seçin. Daha uzun süre daha az işlemci kullanır (Önerilen: 1 dk)."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}" Margin="0">
-                            <StackPanel>
-                                <TextBlock Text="Güncellemeler ve Topluluk Desteği" Style="{StaticResource SectionTitleText}" />
-
-                                <CheckBox x:Name="AutoAppUpdateCheck" Content="Uygulama güncellemelerini otomatik indir ve yükle (Önerilen)" />
-                                <TextBlock Text="Yeni sürüm yayınlandığında manuel .exe indirmeden arka planda güncellenir ve yeniden başlatılır."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,10" />
-
-                                <StackPanel Orientation="Horizontal" Margin="22,0,0,14">
-                                    <Button x:Name="CheckAppUpdateBtn"
-                                            Content="Uygulama Güncellemesini Kontrol Et"
-                                            Style="{StaticResource DarkButton}"
-                                            Padding="12,5"
-                                            Click="CheckAppUpdate_Click"
-                                            Margin="0,0,10,0" />
-                                    <TextBlock x:Name="AppUpdateStatusText"
-                                               Foreground="#9CA3AF"
-                                               FontSize="11.5"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-
-                                <CheckBox x:Name="RemoteSyncCheck" Content="Cihaz veritabanını otomatik güncelle (Önerilen)" />
-                                <TextBlock Text="Yeni çıkan cihaz profilleri, siz yeni .exe indirmeden günde 1 kez otomatik indirilir."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,10" />
-
-                                <StackPanel Orientation="Horizontal" Margin="22,0,0,14">
-                                    <Button x:Name="SyncProfilesBtn"
-                                            Content="Veritabanını Şimdi Güncelle"
-                                            Style="{StaticResource DarkButton}"
-                                            Padding="12,5"
-                                            Click="SyncProfiles_Click"
-                                            Margin="0,0,10,0" />
-                                    <TextBlock x:Name="SyncStatusText"
-                                               Foreground="#9CA3AF"
-                                               FontSize="11.5"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-
-                                <CheckBox x:Name="AnonymousReportCheck" Content="Desteklenmeyen cihazları anonim olarak bildir (İsteğe Bağlı)" />
-                                <TextBlock Text="Yalnızca tanınmayan USB alıcıların VID:PID kimliğini gönderir. Kişisel bilgi, kullanıcı adı veya IP kesinlikle gönderilmez."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="22,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Cihazlarım">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
-                    <StackPanel>
-                        <Border Style="{StaticResource SectionCard}">
-                            <StackPanel>
-                                <TextBlock Text="Ekranda Görünen Aktif Cihazlar" Style="{StaticResource SectionTitleText}" />
-                                <TextBlock Text="Şu an widget üzerinde gösterilen cihazlar. Görmek istemediğiniz bir cihazı seçip gizleyebilirsiniz (veya widget kartına sağ tıklayabilirsiniz)."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,0,0,8" />
-
-                                <ListBox x:Name="ActiveDevicesListBox"
-                                         Height="96"
-                                         Background="#0D1017"
-                                         Foreground="#E5E7EB"
-                                         BorderBrush="#262C3D"
-                                         ItemContainerStyle="{StaticResource DarkListBoxItem}"
-                                         FontSize="12"
-                                         Margin="0,0,0,8" />
-
-                                <StackPanel Orientation="Horizontal">
-                                    <Button x:Name="HideActiveBtn"
-                                            Content="Seçili Cihazı Gizle"
-                                            Style="{StaticResource DangerButton}"
-                                            Click="HideActiveDevice_Click"
-                                            ToolTip="Seçtiğiniz cihazı widget ekranından kaldırır."
-                                            Margin="0,0,8,0" />
-                                    <Button x:Name="RefreshActiveBtn"
-                                            Content="Cihazları Şimdi Yenile"
-                                            Style="{StaticResource DarkButton}"
-                                            Click="RefreshActiveDevices_Click"
-                                            ToolTip="Bağlı cihazları ve pil durumlarını yeniden tarar." />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}">
-                            <StackPanel>
-                                <TextBlock Text="Gizlenen Cihazlar" Style="{StaticResource SectionTitleText}" />
-                                <TextBlock Text="Daha önce gizlediğiniz cihazlar burada saklanır. İstediğiniz zaman ekrana geri alabilirsiniz."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,0,0,8" />
-
-                                <ListBox x:Name="HiddenDevicesListBox"
-                                         Height="86"
-                                         Background="#0D1017"
-                                         Foreground="#E5E7EB"
-                                         BorderBrush="#262C3D"
-                                         ItemContainerStyle="{StaticResource DarkListBoxItem}"
-                                         FontSize="12"
-                                         Margin="0,0,0,8" />
-
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Content="Seçiliyi Ekrana Geri Getir"
-                                            Style="{StaticResource DarkButton}"
-                                            Click="UnhideSelected_Click"
-                                            ToolTip="Seçili cihazı widget'ta yeniden görünür yapar."
-                                            Margin="0,0,8,0" />
-                                    <Button Content="Tümünü Geri Getir"
-                                            Style="{StaticResource DarkButton}"
-                                            Click="UnhideAll_Click"
-                                            ToolTip="Gizlenen tüm cihazları tek tıkla geri getirir." />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}" Margin="0">
-                            <StackPanel>
-                                <TextBlock Text="Manuel Öğretilen Cihaz Kayıtları" Style="{StaticResource SectionTitleText}" />
-                                <TextBlock Text="'Yeni Cihaz Ekle' sekmesinden manuel tanıttığınız cihaz kayıtları. Yanlış şarj gösteriyorsa silebilirsiniz."
-                                           Style="{StaticResource SubHintText}"
-                                           Margin="0,0,0,8" />
-
-                                <ListBox x:Name="SavedProfilesListBox"
-                                         Height="74"
-                                         Background="#0D1017"
-                                         Foreground="#E5E7EB"
-                                         BorderBrush="#262C3D"
-                                         ItemContainerStyle="{StaticResource DarkListBoxItem}"
-                                         FontFamily="Consolas"
-                                         FontSize="11.5"
-                                         Margin="0,0,0,8" />
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button Content="Seçili Kaydı Sil"
-                                            Style="{StaticResource DangerButton}"
-                                            Click="DeleteProfile_Click"
-                                            ToolTip="Seçili manuel cihaz kaydını kalıcı olarak siler."
-                                            Margin="0,0,12,0" />
-                                    <TextBlock x:Name="ManageStatusText"
-                                               Grid.Column="1"
-                                               Foreground="#9CA3AF"
-                                               FontSize="11.5"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="Wrap" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Yeni Cihaz Ekle">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                    <StackPanel>
-                        <Border Style="{StaticResource InfoBanner}" Margin="0,0,0,10" Padding="12,9">
-                            <StackPanel>
-                                <TextBlock Text="Cihazınız otomatik algılanmıyorsa bu 3 adımı takip edin"
-                                           Foreground="#93C5FD"
-                                           FontSize="12.5"
-                                           FontWeight="SemiBold" />
-                                <TextBlock Text="Kulaklık, fare veya kolunuzun kendi yazılımından güncel şarj yüzdesini öğrenin. Aşağıdaki adımlarla Battery Widget'a pil bilgisini nasıl okuyacağını öğretebilirsiniz."
-                                           Foreground="#CBD5E1"
-                                           FontSize="11.5"
-                                           TextWrapping="Wrap"
-                                           Margin="0,3,0,0" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,10" Padding="12,10">
-                            <StackPanel>
-                                <TextBlock Text="Adım 1 — Cihazı Seçin" Style="{StaticResource SectionTitleText}" Margin="0,0,0,6" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="LearnDeviceCombo"
-                                              Style="{StaticResource DarkComboBox}"
-                                              ItemContainerStyle="{StaticResource DarkComboBoxItem}"
-                                              Margin="0,0,8,0" />
-                                    <Button Grid.Column="1"
-                                            Content="Listeyi Yenile"
-                                            Style="{StaticResource DarkButton}"
-                                            Click="RefreshLearnDevices_Click"
-                                            ToolTip="Yeni taktığınız USB alıcıların listede görünmesi için yeniler." />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,10" Padding="12,10">
-                            <StackPanel>
-                                <TextBlock Text="Adım 2 — Şu Anki Pil Yüzdesini Girin ve Tarayın" Style="{StaticResource SectionTitleText}" Margin="0,0,0,6" />
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <TextBlock Text="Şu Anki Pil Yüzdesi (%):" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBox x:Name="KnownPercentBox" Width="76" Text="80" Style="{StaticResource DarkTextBox}" Margin="0,0,10,0" />
-                                    <TextBlock Text="1 ile 100 arasında tam sayı girin" Style="{StaticResource SubHintText}" VerticalAlignment="Center" />
-                                </StackPanel>
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="10" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Button x:Name="FindCandidatesBtn"
-                                            Grid.Column="0"
-                                            Style="{StaticResource ActionCardButton}"
-                                            Click="FindCandidates_Click">
-                                        <StackPanel>
-                                            <TextBlock Text="1. Pil Bilgisini Ara" FontWeight="SemiBold" FontSize="12.5" Foreground="#F9FAFB" />
-                                            <TextBlock Text="Girdiğiniz yüzdeyi cihazın gönderdiği verilerde tarar" FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button x:Name="RefineCandidatesBtn"
-                                            Grid.Column="2"
-                                            Style="{StaticResource ActionCardButton}"
-                                            Click="RefineCandidates_Click"
-                                            IsEnabled="False">
-                                        <StackPanel>
-                                            <TextBlock Text="2. Sonucu Doğrula (İsteğe Bağlı)" FontWeight="SemiBold" FontSize="12.5" Foreground="#F9FAFB" />
-                                            <TextBlock Text="Çok sonuç çıkarsa şarj %1 değişince yeni değeri yazıp basın" FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCard}" Margin="0" Padding="12,10">
-                            <StackPanel>
-                                <TextBlock Text="Adım 3 — Bulunan Sonucu Kaydedin" Style="{StaticResource SectionTitleText}" Margin="0,0,0,6" />
-
-                                <ListBox x:Name="CandidatesListBox"
-                                         Height="120"
-                                         Background="#0D1017"
-                                         Foreground="#E5E7EB"
-                                         BorderBrush="#262C3D"
-                                         ItemContainerStyle="{StaticResource DarkListBoxItem}"
-                                         FontFamily="Consolas"
-                                         FontSize="11.5"
-                                         Margin="0,0,0,10" />
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="LearnStatusText"
-                                               Text="Cihazınızı seçip şu anki pil yüzdesini girin ve '1. Pil Bilgisini Ara'ya basın."
-                                               Foreground="#9CA3AF"
-                                               FontSize="11.5"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="Wrap"
-                                               Margin="0,0,10,0" />
-                                    <Button x:Name="SaveLearnedBtn"
-                                            Grid.Column="1"
-                                            Content="Cihazı Kaydet ve Ekle"
-                                            Style="{StaticResource AccentButton}"
-                                            Click="SaveLearned_Click"
-                                            ToolTip="Seçili sonucu kalıcı olarak kaydeder ve widget'ta göstermeye başlar."
-                                            IsEnabled="False" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Sorun Giderme">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <Border Grid.Row="0" Style="{StaticResource InfoBanner}" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="Bir cihaz görünmüyor mu veya yanlış şarj mı gösteriyor?"
-                                       Foreground="#93C5FD"
-                                       FontSize="12.5"
-                                       FontWeight="SemiBold" />
-                            <TextBlock Text="Önce 'Tüm Cihazları Tara'ya basın; ardından hesap açmadan 'Tek Tıkla Anonim Bildir'i kullanabilir veya 'Sorun Bildir (GitHub)' ile destek sayfasına yapıştırabilirsiniz."
-                                       Foreground="#CBD5E1"
-                                       FontSize="11.5"
-                                       TextWrapping="Wrap"
-                                       Margin="0,3,0,0" />
                         </StackPanel>
                     </Border>
 
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="8" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource SectionCard}" Margin="0">
+                        <StackPanel>
+                            <TextBlock Text="Başlangıç ve Pil" Style="{StaticResource CardTitleText}" />
 
-                        <Button x:Name="UniversalScanBtn"
-                                Grid.Row="0" Grid.Column="0"
-                                Style="{StaticResource ActionCardButton}"
-                                Click="UniversalScan_Click">
-                            <StackPanel>
-                                <TextBlock Text="1. Tüm Cihazları Tara" FontWeight="SemiBold" FontSize="12.5" Foreground="#F9FAFB" />
-                                <TextBlock Text="Bluetooth, USB ve kablosuz aygıtların teknik raporunu çıkarır" FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Windows ile başlat" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Açılışta sistem tepsisinde otomatik başlar" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="StartWithWindowsToggle"
+                                          Grid.Column="1"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Click="LiveGeneralSetting_Changed" />
+                            </Grid>
+
+                            <Border Style="{StaticResource RowDivider}" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Düşük pil bildirimi" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Şarj azaldığında Windows uyarısı gösterir" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="LowBatteryNotifToggle"
+                                          Grid.Column="1"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Click="LowBatteryNotifToggle_Click" />
+                            </Grid>
+
+                            <StackPanel x:Name="LowBatteryThresholdRow">
+                                <Border Style="{StaticResource RowDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Uyarı eşiği" Style="{StaticResource RowLabelText}" />
+                                    <Slider x:Name="ThresholdSlider"
+                                            Grid.Column="1"
+                                            Minimum="5"
+                                            Maximum="40"
+                                            TickFrequency="5"
+                                            IsSnapToTickEnabled="True"
+                                            ValueChanged="ThresholdSlider_ValueChanged"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ThresholdValueText"
+                                               Grid.Column="2"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource SettingsAccentBrush}"
+                                               FontWeight="SemiBold" />
+                                </Grid>
                             </StackPanel>
-                        </Button>
 
-                        <Button x:Name="SendAnonBtn"
-                                Grid.Row="0" Grid.Column="2"
-                                Style="{StaticResource ActionCardButton}"
-                                Background="#132A1E"
-                                BorderBrush="#22C55E"
-                                Click="SendAnonymousReport_Click">
-                            <StackPanel>
-                                <TextBlock Text="2. Tek Tıkla Anonim Bildir (Hesapsız)" FontWeight="SemiBold" FontSize="12.5" Foreground="#4ADE80" />
-                                <TextBlock Text="GitHub hesabı olmadan yalnızca desteklenmeyen VID:PID bilgisini yollar" FontSize="11" Foreground="#A7F3D0" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Button>
+                            <Border Style="{StaticResource RowDivider}" />
 
-                        <Button x:Name="ReportIssueBtn"
-                                Grid.Row="2" Grid.Column="0"
-                                Style="{StaticResource ActionCardButton}"
-                                Click="ReportIssue_Click">
-                            <StackPanel>
-                                <TextBlock Text="Sorun Bildir (GitHub Sayfası)" FontWeight="SemiBold" FontSize="12.5" Foreground="#F9FAFB" />
-                                <TextBlock Text="Raporu kopyalar ve destek formunu açar (Ctrl+V yapın)" FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Button>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="180" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Pil kontrol sıklığı" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Uzun süre daha az CPU kullanır" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ComboBox x:Name="IntervalCombo"
+                                          Grid.Column="1"
+                                          Style="{StaticResource FluentComboBox}"
+                                          SelectionChanged="IntervalCombo_SelectionChanged"
+                                          VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
-                        <Button x:Name="CopyReportBtn"
-                                Grid.Row="2" Grid.Column="2"
-                                Style="{StaticResource ActionCardButton}"
-                                Click="CopyHid_Click">
-                            <StackPanel>
-                                <TextBlock Text="Raporu Panoya Kopyala" FontWeight="SemiBold" FontSize="12.5" Foreground="#F9FAFB" />
-                                <TextBlock Text="Discord veya mesajla göndermek için raporu kopyalar" FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Button>
-                    </Grid>
-
-                    <Grid Grid.Row="2" Margin="0,0,0,6">
+            <!-- Section 2: Cihazlarım -->
+            <ScrollViewer x:Name="DevicesSection"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto"
+                          Padding="0,0,4,0">
+                <StackPanel>
+                    <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="DiagStatusText"
-                                   Grid.Column="0"
-                                   Text=""
-                                   Foreground="#22C55E"
-                                   FontSize="11.5"
-                                   VerticalAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Margin="2,0,10,0" />
-                        <Button x:Name="PreviewAnonBtn"
-                                Grid.Column="1"
-                                Content="Anonim Veriyi Önizle"
-                                Style="{StaticResource DarkButton}"
-                                Padding="10,4"
-                                FontSize="11.5"
-                                Click="PreviewAnonymousReport_Click"
-                                Margin="0,0,6,0"
-                                ToolTip="Gönderilecek tamamen anonim JSON özetini aşağıda gösterir" />
-                        <Button x:Name="ScanHidBtn"
-                                Grid.Column="2"
-                                Content="Ham USB / HID Listesi"
-                                Style="{StaticResource DarkButton}"
-                                Padding="10,4"
-                                FontSize="11.5"
-                                Click="ScanHid_Click"
-                                ToolTip="Gelişmiş: Sadece ham USB donanım kimliklerini listeler" />
+                        <StackPanel>
+                            <TextBlock Text="Cihazlarım" Style="{StaticResource PageTitleText}" />
+                            <TextBlock Text="Widget'ta görünmesini istediğiniz cihazları tek tıkla açıp kapatın."
+                                       Style="{StaticResource SubHintText}"
+                                       Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="UnhideAllBtn"
+                                    Content="Tümünü Göster"
+                                    Style="{StaticResource FluentButton}"
+                                    Click="UnhideAll_Click"
+                                    Margin="0,0,8,0"
+                                    Visibility="Collapsed" />
+                            <Button x:Name="RefreshActiveBtn"
+                                    Content="Yenile"
+                                    Style="{StaticResource FluentButton}"
+                                    Click="RefreshActiveDevices_Click" />
+                        </StackPanel>
                     </Grid>
 
-                    <TextBox x:Name="HidReportBox"
-                             Grid.Row="3"
-                             MinHeight="130"
-                             IsReadOnly="True"
-                             FontFamily="Consolas"
-                             FontSize="11.5"
-                             Background="#0D1017"
-                             Foreground="#E5E7EB"
-                             BorderBrush="#262C3D"
-                             Padding="10"
-                             VerticalScrollBarVisibility="Auto"
-                             HorizontalScrollBarVisibility="Auto"
-                             TextWrapping="NoWrap" />
-                </Grid>
-            </TabItem>
-        </TabControl>
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Bağlı ve Kayıtlı Cihazlar" Style="{StaticResource CardTitleText}" />
 
-        <Grid Grid.Row="2" Margin="2,14,2,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="EmptyDevicesText"
+                                       Text="Şu an algılanan veya gizlenmiş kablosuz cihaz yok."
+                                       Style="{StaticResource SubHintText}"
+                                       Visibility="Collapsed"
+                                       Margin="0,4,0,4" />
 
-            <TextBlock Text="Not: Cihaz gizleme ve ekleme işlemleri anında uygulanır. Genel ayarlar için 'Ayarları Kaydet'e basın."
-                       Style="{StaticResource SubHintText}"
-                       VerticalAlignment="Center"
-                       Margin="0,0,12,0" />
+                            <ItemsControl x:Name="UnifiedDevicesItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource SettingsControlBgBrush}"
+                                                BorderBrush="{DynamicResource SettingsDividerBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12,9"
+                                                Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button Content="Ayarları Kaydet" Style="{StaticResource AccentButton}" Click="Save_Click" Width="136" Margin="0,0,8,0" />
-                <Button Content="Kapat" Style="{StaticResource DarkButton}" Click="Close_Click" Width="88" />
-            </StackPanel>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding IconGlyph}"
+                                                           FontSize="16"
+                                                           VerticalAlignment="Center" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,10,0">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontWeight="SemiBold"
+                                                               FontSize="13"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding StatusSummary}"
+                                                               Style="{StaticResource SubHintText}"
+                                                               FontSize="11.5"
+                                                               Margin="0,1,0,0" />
+                                                </StackPanel>
+
+                                                <Border Grid.Column="2"
+                                                        Background="{DynamicResource SettingsCardBgBrush}"
+                                                        BorderBrush="{DynamicResource SettingsCardBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="8,3"
+                                                        Margin="0,0,12,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding PercentText}"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold" />
+                                                </Border>
+
+                                                <CheckBox Grid.Column="3"
+                                                          Style="{StaticResource ToggleSwitchStyle}"
+                                                          IsChecked="{Binding IsVisible, Mode=OneWay}"
+                                                          Tag="{Binding}"
+                                                          Click="DeviceVisibilityToggle_Click"
+                                                          ToolTip="Widget üzerinde göster / gizle" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="ManualProfilesCard" Style="{StaticResource SectionCard}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Manuel Öğretilen Kayıtlar" Style="{StaticResource CardTitleText}" />
+                            <ItemsControl x:Name="SavedProfilesItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource SettingsControlBgBrush}"
+                                                BorderBrush="{DynamicResource SettingsDividerBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12,8"
+                                                Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding FileName}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <Button Grid.Column="1"
+                                                        Content="Sil"
+                                                        Style="{StaticResource DangerButton}"
+                                                        Padding="10,4"
+                                                        FontSize="11.5"
+                                                        Tag="{Binding}"
+                                                        Click="DeleteProfileInline_Click" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="ManageStatusText"
+                               Style="{StaticResource SubHintText}"
+                               Margin="2,0,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Section 3: Gelişmiş -->
+            <ScrollViewer x:Name="AdvancedSection"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto"
+                          Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock Text="Gelişmiş" Style="{StaticResource PageTitleText}" />
+                    <TextBlock Text="Güncellemeler, manuel cihaz öğretme ve sorun giderme araçları."
+                               Style="{StaticResource SubHintText}"
+                               Margin="0,3,0,16" />
+
+                    <!-- Expander 1: Güncellemeler ve Topluluk -->
+                    <Expander IsExpanded="True" Style="{StaticResource FluentExpander}">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Güncellemeler ve Topluluk" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="Uygulama sürümü, cihaz profilleri ve anonim cihaz paylaşımı" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Uygulama Güncellemeleri" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock x:Name="AppUpdateStatusText" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="UpdateBadgeBtn"
+                                            Content="Şimdi Güncelle"
+                                            Style="{StaticResource AccentButton}"
+                                            Click="OpenUpdateUrl_Click"
+                                            Margin="0,0,8,0"
+                                            Visibility="Collapsed" />
+                                    <Button x:Name="CheckAppUpdateBtn"
+                                            Content="Kontrol Et"
+                                            Style="{StaticResource FluentButton}"
+                                            Click="CheckAppUpdate_Click" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Style="{StaticResource RowDivider}" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Otomatik uygulama güncellemesi" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Yeni sürüm çıktığında arka planda indirip uygular" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="AutoAppUpdateToggle"
+                                          Grid.Column="1"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Click="LiveAdvancedSetting_Changed" />
+                            </Grid>
+
+                            <Border Style="{StaticResource RowDivider}" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Cihaz veritabanını otomatik güncelle" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock x:Name="SyncStatusText" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button x:Name="SyncProfilesBtn"
+                                        Grid.Column="1"
+                                        Content="Şimdi Güncelle"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="SyncProfiles_Click"
+                                        Margin="0,0,10,0"
+                                        VerticalAlignment="Center" />
+                                <CheckBox x:Name="RemoteSyncToggle"
+                                          Grid.Column="2"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Click="LiveAdvancedSetting_Changed" />
+                            </Grid>
+
+                            <Border Style="{StaticResource RowDivider}" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Desteklenmeyen cihazları anonim bildir" Style="{StaticResource RowLabelText}" />
+                                    <TextBlock Text="Yalnızca tanınmayan VID:PID kimliğini gönderir; kişisel veri veya IP iletilmez" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="AnonymousReportToggle"
+                                          Grid.Column="1"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Click="LiveAdvancedSetting_Changed" />
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander 2: Yeni Cihaz Öğret -->
+                    <Expander x:Name="LearnExpander"
+                              IsExpanded="False"
+                              Expanded="LearnExpander_Expanded"
+                              Style="{StaticResource FluentExpander}">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Yeni Cihaz Öğret" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="Otomatik algılanmayan USB HID cihazlar için rehberli tarama" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <TextBlock Text="1. Cihazı seçin" Style="{StaticResource RowLabelText}" FontSize="12.5" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="LearnDeviceCombo"
+                                          Style="{StaticResource FluentComboBox}"
+                                          Margin="0,0,8,0" />
+                                <Button Grid.Column="1"
+                                        Content="Listeyi Yenile"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="RefreshLearnDevices_Click" />
+                            </Grid>
+
+                            <TextBlock Text="2. Şu anki pil yüzdesini girin ve tarayın" Style="{StaticResource RowLabelText}" FontSize="12.5" Margin="0,0,0,6" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <TextBlock Text="Güncel Pil (%):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="KnownPercentBox" Width="72" Text="80" Style="{StaticResource FluentTextBox}" Margin="0,0,10,0" />
+                                <Button x:Name="FindCandidatesBtn"
+                                        Content="Pil Bilgisini Ara"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="FindCandidates_Click"
+                                        Margin="0,0,8,0" />
+                                <Button x:Name="RefineCandidatesBtn"
+                                        Content="Sonucu Doğrula"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="RefineCandidates_Click"
+                                        IsEnabled="False" />
+                            </StackPanel>
+
+                            <TextBlock Text="3. Eşleşen sonucu kaydedin" Style="{StaticResource RowLabelText}" FontSize="12.5" Margin="0,0,0,6" />
+                            <ListBox x:Name="CandidatesListBox"
+                                     Height="104"
+                                     Background="{DynamicResource SettingsControlBgBrush}"
+                                     Foreground="{DynamicResource SettingsTextPrimaryBrush}"
+                                     BorderBrush="{DynamicResource SettingsControlBorderBrush}"
+                                     ItemContainerStyle="{StaticResource FluentListBoxItem}"
+                                     FontFamily="Consolas"
+                                     FontSize="11.5"
+                                     Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LearnStatusText"
+                                           Text="Cihazınızı seçip güncel pil yüzdesini girin ve 'Pil Bilgisini Ara'ya basın."
+                                           Style="{StaticResource SubHintText}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0" />
+                                <Button x:Name="SaveLearnedBtn"
+                                        Grid.Column="1"
+                                        Content="Kaydet ve Ekle"
+                                        Style="{StaticResource AccentButton}"
+                                        Click="SaveLearned_Click"
+                                        IsEnabled="False" />
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander 3: Sorun Giderme ve Tanılama -->
+                    <Expander x:Name="DiagExpander"
+                              IsExpanded="False"
+                              Style="{StaticResource FluentExpander}">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Sorun Giderme ve Tanılama" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="Bağlı cihaz raporu oluşturma, kopyalama ve anonim bildirim" Style="{StaticResource SubHintText}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <WrapPanel Margin="0,0,0,8">
+                                <Button x:Name="UniversalScanBtn"
+                                        Content="Cihazları Tara"
+                                        Style="{StaticResource AccentButton}"
+                                        Click="UniversalScan_Click"
+                                        Margin="0,0,8,8" />
+                                <Button x:Name="SendAnonBtn"
+                                        Content="Anonim Bildir"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="SendAnonymousReport_Click"
+                                        Margin="0,0,8,8" />
+                                <Button x:Name="ReportIssueBtn"
+                                        Content="GitHub'da Sorun Bildir"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="ReportIssue_Click"
+                                        Margin="0,0,8,8" />
+                                <Button x:Name="CopyReportBtn"
+                                        Content="Raporu Kopyala"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="CopyHid_Click"
+                                        Margin="0,0,8,8" />
+                                <Button x:Name="PreviewAnonBtn"
+                                        Content="Anonim Veriyi Önizle"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="PreviewAnonymousReport_Click"
+                                        Margin="0,0,8,8" />
+                                <Button x:Name="ScanHidBtn"
+                                        Content="Ham USB Listesi"
+                                        Style="{StaticResource FluentButton}"
+                                        Click="ScanHid_Click"
+                                        Margin="0,0,0,8" />
+                            </WrapPanel>
+
+                            <TextBlock x:Name="DiagStatusText"
+                                       Text="Rapor almak için 'Cihazları Tara'ya basın."
+                                       Style="{StaticResource SubHintText}"
+                                       Margin="0,0,0,8" />
+
+                            <TextBox x:Name="HidReportBox"
+                                     Height="150"
+                                     IsReadOnly="True"
+                                     FontFamily="Consolas"
+                                     FontSize="11.5"
+                                     Background="{DynamicResource SettingsControlBgBrush}"
+                                     Foreground="{DynamicResource SettingsTextPrimaryBrush}"
+                                     BorderBrush="{DynamicResource SettingsControlBorderBrush}"
+                                     Padding="10"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     TextWrapping="NoWrap" />
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Bottom Card: Widget Konumu -->
+                    <Border Style="{StaticResource SectionCard}" Margin="0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Widget Konumu" Style="{StaticResource RowLabelText}" />
+                                <TextBlock x:Name="ResetPositionStatusText"
+                                           Text="Widget ekrandan kaybolduysa varsayılan konuma döndürür."
+                                           Style="{StaticResource SubHintText}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="Konumu Sıfırla"
+                                    Style="{StaticResource FluentButton}"
+                                    Click="ResetPosition_Click"
+                                    VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Window>

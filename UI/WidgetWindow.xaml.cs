@@ -172,6 +172,29 @@ public partial class WidgetWindow : Window
         }
     }
 
+    public void ResetPosition()
+    {
+        _settings.WindowLeft = double.NaN;
+        _settings.WindowTop = double.NaN;
+        _settings.TaskbarDockLeft = double.NaN;
+        _settings.Save();
+
+        if (_isDockedToTaskbar)
+        {
+            SnapToTaskbar(double.NaN, save: true);
+            TaskbarDockService.EnsureAboveTaskbar(this);
+        }
+        else
+        {
+            PositionWindow();
+            if (!IsVisible)
+            {
+                _isHiddenByUser = false;
+                Show();
+            }
+        }
+    }
+
     public void UpdateDevices(IReadOnlyList<DeviceBatteryInfo> devices)
     {
         _allDevices = devices;

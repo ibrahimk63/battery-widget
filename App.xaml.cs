@@ -249,15 +249,31 @@ public partial class App : System.Windows.Application
     private void OpenSettings()
     {
         _isSettingsOpen = true;
+        bool lastStartWithWindows = _settings.StartWithWindows;
+        int lastPollInterval = _settings.PollIntervalSeconds;
         try
         {
-            var win = new SettingsWindow(_settings, _monitorService, () =>
-            {
-                _settings.Save();
-                StartupService.SetEnabled(_settings.StartWithWindows);
-                _widgetWindow.ApplySettings();
-                _monitorService.RestartWithNewInterval();
-            }, _latestUpdate, ApplyUpdateAsync);
+            var win = new SettingsWindow(
+                _settings,
+                _monitorService,
+                () =>
+                {
+                    _settings.Save();
+                    if (_settings.StartWithWindows != lastStartWithWindows)
+                    {
+                        lastStartWithWindows = _settings.StartWithWindows;
+                        StartupService.SetEnabled(_settings.StartWithWindows);
+                    }
+                    _widgetWindow.ApplySettings();
+                    if (_settings.PollIntervalSeconds != lastPollInterval)
+                    {
+                        lastPollInterval = _settings.PollIntervalSeconds;
+                        _monitorService.RestartWithNewInterval();
+                    }
+                },
+                _latestUpdate,
+                ApplyUpdateAsync,
+                onResetWidgetPosition: () => _widgetWindow.ResetPosition());
             win.ShowDialog();
         }
         finally

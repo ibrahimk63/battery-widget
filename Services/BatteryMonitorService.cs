@@ -18,6 +18,7 @@ public sealed class BatteryMonitorService : IDisposable
 
     public event EventHandler<IReadOnlyList<DeviceBatteryInfo>>? DevicesUpdated;
     public IReadOnlyList<DeviceBatteryInfo> CurrentDevices { get; private set; } = [];
+    public IReadOnlyList<DeviceBatteryInfo> AllDetectedDevices => _rawDevices;
 
     public BatteryMonitorService(
         IReadOnlyList<IBatteryProvider> providers,

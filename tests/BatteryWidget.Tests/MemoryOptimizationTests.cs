@@ -41,11 +41,14 @@ public class MemoryOptimizationTests
         string root = FindRepoRoot();
         string appXaml = File.ReadAllText(Path.Combine(root, "App.xaml"));
         string widgetXaml = File.ReadAllText(Path.Combine(root, "UI", "WidgetWindow.xaml"));
+        string settingsXaml = File.ReadAllText(Path.Combine(root, "UI", "SettingsWindow.xaml"));
 
         Assert.DoesNotContain("DropShadowEffect", appXaml, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("BitmapCache", appXaml, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("DropShadowEffect", widgetXaml, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("BitmapCache", widgetXaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DropShadowEffect", settingsXaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("BitmapCache", settingsXaml, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
