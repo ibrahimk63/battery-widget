@@ -34,7 +34,9 @@ public static class HidDiagnosticService
         return sb.ToString();
     }
 
-    public static Task<string> GenerateUniversalDiagnosticsAsync(IReadOnlyList<DeviceBatteryInfo> activeDevices)
+    public static Task<string> GenerateUniversalDiagnosticsAsync(
+        IReadOnlyList<DeviceBatteryInfo> activeDevices,
+        IReadOnlyList<PollDecisionEntry>? pollTrace = null)
     {
         return Task.Run(() =>
         {
@@ -49,12 +51,27 @@ public static class HidDiagnosticService
                 foreach (var dev in activeDevices)
                 {
                     string state = dev.IsConnected ? (dev.IsCharging ? "Şarj Oluyor" : "Bağlı") : (dev.StatusNote ?? "Bağlı Değil");
-                    sb.AppendLine($"- {dev.Name} [{dev.ConnectionLabel}] -> {dev.PercentText} ({state}) | ID: {dev.Id}");
+                    string src = string.IsNullOrWhiteSpace(dev.ProviderSource) ? "" : $" | Kaynak: {dev.ProviderSource}";
+                    sb.AppendLine($"- {dev.Name} [{dev.ConnectionLabel}] -> {dev.PercentText} ({state}) | ID: {dev.Id}{src}");
                 }
             }
 
             sb.AppendLine();
-            sb.AppendLine("=== 2. BU BİLGİSAYARDAKİ VENDOR USB / 2.4GHz HID AYGITLARI ===");
+            sb.AppendLine("=== 2. SON TARAMA SAĞLAYICI KARAR İZİ ===");
+            if (pollTrace is null || pollTrace.Count == 0)
+            {
+                sb.AppendLine("Karar izi kaydı yok (önce 'Cihazları Tara'ya basın).");
+            }
+            else
+            {
+                foreach (var entry in pollTrace)
+                {
+                    sb.AppendLine($"- [{entry.Outcome}] {entry.DeviceName} ({entry.HardwareKey}) | {entry.Provider} -> {entry.Detail}");
+                }
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("=== 3. BU BİLGİSAYARDAKİ VENDOR USB / 2.4GHz HID AYGITLARI ===");
             var vendorGroups = DeviceList.Local.GetHidDevices()
                 .Where(d => d.VendorID > 0 && (d.GetMaxOutputReportLength() >= 8 || d.GetMaxFeatureReportLength() >= 8))
                 .GroupBy(d => (d.VendorID, d.ProductID))
@@ -105,7 +122,7 @@ public static class HidDiagnosticService
             }
 
             sb.AppendLine();
-            sb.AppendLine("=== 3. USB SERİ / SANAL COM PORTLARI ===");
+            sb.AppendLine("=== 4. USB SERİ / SANAL COM PORTLARI ===");
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM");

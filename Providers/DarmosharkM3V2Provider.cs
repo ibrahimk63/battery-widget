@@ -194,7 +194,7 @@ public sealed class DarmosharkM3V2Provider : IHidAwareBatteryProvider
             byte powerByte = data[20];
             bool isCharging = (powerByte & 0x80) != 0;
             int percent = powerByte & 0x7F;
-            if (percent is >= 0 and <= 100)
+            if (percent is >= 0 and <= 100 && (percent >= 1 || isCharging))
                 return (percent, isCharging);
         }
 
@@ -204,15 +204,17 @@ public sealed class DarmosharkM3V2Provider : IHidAwareBatteryProvider
             {
                 bool isCharging = data[4] != 0;
                 int percent = Math.Min((int)data[5], 100);
-                return (percent, isCharging);
+                if (percent >= 1 || isCharging)
+                    return (percent, isCharging);
             }
         }
 
         if (data.Length >= 8 && data[0] == 0x08 && data[1] == 0x04)
         {
             int pct = data[6];
-            if (pct is >= 0 and <= 100)
-                return (pct, data[7] != 0);
+            bool isCharging = data[7] != 0;
+            if (pct is >= 0 and <= 100 && (pct >= 1 || isCharging))
+                return (pct, isCharging);
         }
 
         return null;

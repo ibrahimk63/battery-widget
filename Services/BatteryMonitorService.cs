@@ -14,11 +14,13 @@ public sealed class BatteryMonitorService : IDisposable
     private CancellationTokenSource? _cts;
     private readonly SemaphoreSlim _pollLock = new(1, 1);
     private List<DeviceBatteryInfo> _rawDevices = [];
+    private IReadOnlyList<PollDecisionEntry> _lastPollTrace = [];
     private int _completedPollCount;
 
     public event EventHandler<IReadOnlyList<DeviceBatteryInfo>>? DevicesUpdated;
     public IReadOnlyList<DeviceBatteryInfo> CurrentDevices { get; private set; } = [];
     public IReadOnlyList<DeviceBatteryInfo> AllDetectedDevices => _rawDevices;
+    public IReadOnlyList<PollDecisionEntry> LastPollTrace => _lastPollTrace;
 
     public BatteryMonitorService(
         IReadOnlyList<IBatteryProvider> providers,
@@ -87,7 +89,12 @@ public sealed class BatteryMonitorService : IDisposable
             {
                 try
                 {
-                    return await p.PollDevicesAsync(ct);
+                    var items = await p.PollDevicesAsync(ct);
+                    return items
+                        .Select(item => string.IsNullOrWhiteSpace(item.ProviderSource)
+                            ? item with { ProviderSource = p.ProviderName }
+                            : item)
+                        .ToList();
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -109,16 +116,33 @@ public sealed class BatteryMonitorService : IDisposable
 
             await Task.WhenAll([hidTask, .. nonHidTasks]);
 
-            var allResults = new List<DeviceBatteryInfo>(hidTask.Result);
-            foreach (var t in nonHidTasks)
-                allResults.AddRange(t.Result);
+            var trace = new List<PollDecisionEntry>();
+            var gatedResults = new List<DeviceBatteryInfo>();
 
-            var merged = allResults
+            foreach (var raw in hidTask.Result)
+            {
+                var gated = BatteryConfidenceEngine.ApplyZeroPercentGate(raw, _lastKnownStates, trace);
+                if (gated is not null)
+                    gatedResults.Add(gated);
+            }
+
+            foreach (var t in nonHidTasks)
+            {
+                foreach (var raw in t.Result)
+                {
+                    var gated = BatteryConfidenceEngine.ApplyZeroPercentGate(raw, _lastKnownStates, trace);
+                    if (gated is not null)
+                        gatedResults.Add(gated);
+                }
+            }
+
+            var merged = gatedResults
                 .GroupBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.OrderByDescending(x => x.IsConnected).ThenByDescending(x => x.EffectiveRingPercent).First())
+                .Select(g => g.OrderByDescending(BatteryConfidenceEngine.ComputeCompositeRank).First())
                 .ToList();
 
             DeduplicateByHardwareIdentity(merged);
+            BatteryConfidenceEngine.MergeCrossChannelSiblings(merged, trace);
             DeduplicateBluetoothAndXInputGamepads(merged);
 
             merged = merged
@@ -127,6 +151,21 @@ public sealed class BatteryMonitorService : IDisposable
                 .ThenBy(d => d.Name)
                 .ToList();
 
+            foreach (var accepted in merged)
+            {
+                string outcome = accepted.IsConnected ? "Kabul" : "Uyku";
+                string detail = accepted.IsConnected
+                    ? $"{accepted.PercentText} (Güven: {BatteryConfidenceEngine.ResolveConfidence(accepted)})"
+                    : $"Önceki okuma: {accepted.PercentText}";
+                trace.Add(new PollDecisionEntry(
+                    accepted.Name,
+                    BatteryConfidenceEngine.FormatHardwareKey(accepted),
+                    accepted.ProviderSource ?? HidBusCoordinator.ExtractProviderPrefix(accepted.Id),
+                    outcome,
+                    detail));
+            }
+
+            _lastPollTrace = trace;
             _rawDevices = merged;
 
             var visible = FilterHiddenDevices(merged, _settings.HiddenDevices);
@@ -203,9 +242,6 @@ public sealed class BatteryMonitorService : IDisposable
         var kept = new List<DeviceBatteryInfo>(devices.Count);
         var keptMeta = new List<(HashSet<(int Vid, int Pid)> Pairs, string Prefix)>(devices.Count);
 
-        static int QualityScore(DeviceBatteryInfo d) =>
-            (d.IsConnected ? 2 : 0) + (d.EffectiveRingPercent >= 0 ? 1 : 0);
-
         foreach (var item in devices)
         {
             var pairs = HidBusCoordinator.ExtractHardwarePairs(item).ToHashSet();
@@ -233,7 +269,8 @@ public sealed class BatteryMonitorService : IDisposable
                 kept.Add(item);
                 keptMeta.Add((pairs, prefix));
             }
-            else if (QualityScore(item) > QualityScore(kept[conflictIdx]))
+            else if (BatteryConfidenceEngine.ComputeCompositeRank(item) >
+                     BatteryConfidenceEngine.ComputeCompositeRank(kept[conflictIdx]))
             {
                 kept[conflictIdx] = item;
                 keptMeta[conflictIdx] = (pairs, prefix);
@@ -274,20 +311,23 @@ public sealed class BatteryMonitorService : IDisposable
     {
         if (device.IsConnected && (device.BatteryPercent >= 0 || !string.IsNullOrEmpty(device.DisplayLevelText)))
         {
-            _lastKnownStates[device.Id] = (device.BatteryPercent, device.DisplayLevelText, device.VisualFillPercent);
+            BatteryConfidenceEngine.RecordPriorState(device, _lastKnownStates);
             return device;
         }
 
-        if (!device.IsConnected && device.BatteryPercent < 0 && string.IsNullOrEmpty(device.DisplayLevelText) &&
-            _lastKnownStates.TryGetValue(device.Id, out var cached))
+        if (!device.IsConnected && device.BatteryPercent < 0 && string.IsNullOrEmpty(device.DisplayLevelText))
         {
-            return device with
+            var cached = BatteryConfidenceEngine.LookupPriorState(device, _lastKnownStates);
+            if (cached.HasValue)
             {
-                BatteryPercent = cached.Percent,
-                DisplayLevelText = cached.DisplayLevel,
-                VisualFillPercent = cached.VisualFill,
-                StatusNote = "Uyku"
-            };
+                return device with
+                {
+                    BatteryPercent = cached.Value.Percent,
+                    DisplayLevelText = cached.Value.DisplayLevel,
+                    VisualFillPercent = cached.Value.VisualFill,
+                    StatusNote = "Uyku"
+                };
+            }
         }
 
         return device;

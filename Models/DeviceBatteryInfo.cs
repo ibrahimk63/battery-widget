@@ -32,6 +32,9 @@ public sealed record DeviceBatteryInfo
     public int? VendorId { get; init; }
     public int? ProductId { get; init; }
     public IReadOnlyList<(int Vid, int Pid)>? ClaimedHardwarePairs { get; init; }
+    public int ConfidenceScore { get; init; } = 0;
+    public string? ProviderSource { get; init; }
+    public string? ContainerId { get; init; }
 
     public string IconGlyph => Category switch
     {

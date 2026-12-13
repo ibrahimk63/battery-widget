@@ -16,16 +16,19 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
     private const uint UsageBatteryStrength = 0x00060020;       // Generic Device Controls -> Battery Strength
     private const uint UsageAbsoluteSoc = 0x00850065;           // Battery System -> Absolute State of Charge
     private const uint UsageRemainingCapacity = 0x00850066;     // Battery System -> Remaining Capacity
+    private const uint UsageCharging = 0x00850044;              // Battery System -> Charging
+    private const uint UsageAcPresent = 0x008500D0;             // Battery System -> AC Present
 
     private sealed record CachedHidBatteryTarget(
         string DevicePath,
         byte ReportId,
         int ReportLength,
-        int ByteOffset,
-        int BitShift,
-        int BitMask,
+        int BitOffsetInPayload,
+        int BitCount,
         int LogicalMin,
         int LogicalMax,
+        int? ChargingBitOffsetInPayload,
+        int ChargingBitCount,
         bool IsFeatureReport);
 
     private readonly ConcurrentDictionary<string, CachedHidBatteryTarget?> _descriptorCache = new(StringComparer.OrdinalIgnoreCase);
@@ -61,8 +64,8 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
                 if (target is null || !target.IsFeatureReport)
                     continue;
 
-                var pct = TryReadFeatureBattery(device, target);
-                if (!pct.HasValue)
+                var reading = TryReadFeatureBattery(device, target);
+                if (!reading.HasValue)
                     continue;
 
                 string name = TryGetProductName(device) ?? $"HID Cihazı ({device.VendorID:X4}:{device.ProductID:X4})";
@@ -75,8 +78,8 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
                     Name = name,
                     Category = BluetoothBatteryProvider.GuessCategory(name),
                     Connection = ConnectionKind.Wireless24Ghz,
-                    BatteryPercent = pct.Value,
-                    IsCharging = false,
+                    BatteryPercent = reading.Value.Percent,
+                    IsCharging = reading.Value.IsCharging,
                     IsConnected = true,
                     VendorId = device.VendorID,
                     ProductId = device.ProductID
@@ -97,37 +100,46 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
             var desc = device.GetReportDescriptor();
             foreach (var report in desc.FeatureReports)
             {
+                int totalBitsBefore = 0;
+                int? chargingBitOffset = null;
+                int chargingBitCount = 0;
+
+                foreach (var item in report.DataItems)
+                {
+                    var usages = item.Usages.GetAllValues().ToList();
+                    if (chargingBitOffset is null &&
+                        item.ElementBits is >= 1 and <= 8 &&
+                        usages.Any(u => u == UsageCharging || u == UsageAcPresent))
+                    {
+                        chargingBitOffset = totalBitsBefore;
+                        chargingBitCount = item.ElementBits;
+                    }
+                    totalBitsBefore += item.TotalBits;
+                }
+
+                totalBitsBefore = 0;
                 foreach (var item in report.DataItems)
                 {
                     bool matches = item.Usages.GetAllValues().Any(u =>
                         u == UsageBatteryStrength || u == UsageAbsoluteSoc || u == UsageRemainingCapacity);
 
-                    if (!matches || item.ElementCount < 1 || item.ElementBits is < 1 or > 16)
-                        continue;
-
-                    int totalBitsBefore = 0;
-                    foreach (var prev in report.DataItems)
+                    int span = item.LogicalMaximum - item.LogicalMinimum;
+                    if (matches && item.ElementCount >= 1 && item.ElementBits is >= 2 and <= 16 && span >= 3)
                     {
-                        if (ReferenceEquals(prev, item))
-                            break;
-                        totalBitsBefore += prev.TotalBits;
+                        return new CachedHidBatteryTarget(
+                            device.DevicePath,
+                            report.ReportID,
+                            Math.Max(report.Length, device.GetMaxFeatureReportLength()),
+                            totalBitsBefore,
+                            item.ElementBits,
+                            item.LogicalMinimum,
+                            item.LogicalMaximum,
+                            chargingBitOffset,
+                            chargingBitCount,
+                            true);
                     }
 
-                    // Offset 0 in HidSharp buffer is ReportID (even if ReportID == 0, length includes +1)
-                    int byteOffset = 1 + (totalBitsBefore / 8);
-                    int bitShift = totalBitsBefore % 8;
-                    int bitMask = (1 << Math.Min(item.ElementBits, 8)) - 1;
-
-                    return new CachedHidBatteryTarget(
-                        device.DevicePath,
-                        report.ReportID,
-                        Math.Max(report.Length, device.GetMaxFeatureReportLength()),
-                        byteOffset,
-                        bitShift,
-                        bitMask,
-                        item.LogicalMinimum,
-                        item.LogicalMaximum > item.LogicalMinimum ? item.LogicalMaximum : 100,
-                        true);
+                    totalBitsBefore += item.TotalBits;
                 }
             }
         }
@@ -139,7 +151,7 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
         return null;
     }
 
-    private static int? TryReadFeatureBattery(HidDevice device, CachedHidBatteryTarget target)
+    private static (int Percent, bool IsCharging)? TryReadFeatureBattery(HidDevice device, CachedHidBatteryTarget target)
     {
         try
         {
@@ -153,13 +165,38 @@ public sealed class GenericHidBatteryProvider : IHidAwareBatteryProvider
                 buf[0] = target.ReportId;
                 stream.GetFeature(buf);
 
-                if (target.ByteOffset >= buf.Length)
+                if (HidDescriptorHelpers.IsPayloadAllZero(buf))
                     return null;
 
-                int raw = (buf[target.ByteOffset] >> target.BitShift) & target.BitMask;
+                int? rawOpt = HidDescriptorHelpers.ReadUnsignedBits(buf, target.BitOffsetInPayload, target.BitCount);
+                if (!rawOpt.HasValue)
+                    return null;
+
+                bool isCharging = false;
+                if (target.ChargingBitOffsetInPayload.HasValue)
+                {
+                    int? chgRaw = HidDescriptorHelpers.ReadUnsignedBits(
+                        buf, target.ChargingBitOffsetInPayload.Value, target.ChargingBitCount);
+                    isCharging = chgRaw is > 0;
+                }
+
+                int raw = rawOpt.Value;
+                if (raw > target.LogicalMax && raw <= 100 && target.LogicalMax < 100)
+                {
+                    // Some firmwares declare e.g. 0..10 in descriptor but send 0..100 directly
+                }
+                else if (raw < target.LogicalMin)
+                {
+                    return null;
+                }
+
                 int span = Math.Max(1, target.LogicalMax - target.LogicalMin);
                 int pct = Math.Clamp((int)Math.Round((raw - target.LogicalMin) * 100.0 / span), 0, 100);
-                return pct;
+
+                if (pct == 0 && !isCharging)
+                    return null;
+
+                return (pct, isCharging);
             }
         }
         catch

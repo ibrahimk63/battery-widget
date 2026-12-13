@@ -76,6 +76,16 @@ public static partial class HidBusCoordinator
         return (dash > 0 ? id[..dash] : id).ToLowerInvariant();
     }
 
+    public static bool ShouldLockHardwareOwnership(DeviceBatteryInfo info)
+    {
+        if (!info.IsConnected)
+            return false;
+
+        return info.BatteryPercent >= 1
+            || (info.BatteryPercent == 0 && info.IsCharging)
+            || !string.IsNullOrEmpty(info.DisplayLevelText);
+    }
+
     public static async Task<List<DeviceBatteryInfo>> PollHidProvidersSequentiallyAsync(
         IReadOnlyList<IHidAwareBatteryProvider> hidProviders,
         IReadOnlyList<HidDevice> allHidDevices,
@@ -112,11 +122,18 @@ public static partial class HidBusCoordinator
                 continue;
             }
 
-            foreach (var info in found)
+            foreach (var rawInfo in found)
             {
+                var info = string.IsNullOrWhiteSpace(rawInfo.ProviderSource)
+                    ? rawInfo with { ProviderSource = provider.ProviderName }
+                    : rawInfo;
+
                 results.Add(info);
-                foreach (var pair in ExtractHardwarePairs(info))
-                    claimed.Add(pair);
+                if (ShouldLockHardwareOwnership(info))
+                {
+                    foreach (var pair in ExtractHardwarePairs(info))
+                        claimed.Add(pair);
+                }
             }
         }
 

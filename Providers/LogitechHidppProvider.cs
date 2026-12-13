@@ -299,7 +299,13 @@ public sealed class LogitechHidppProvider : IHidAwareBatteryProvider
             return null;
 
         int statusCode = isUnified ? data[6] : data[5];
-        bool isCharging = statusCode is 1 or 2;
+        bool isCharging = isUnified
+            ? statusCode is 1 or 2 or 3
+            : statusCode is 1 or 2 or 3 or 4;
+
+        if (percent == 0 && !isCharging)
+            return null;
+
         return (percent, isCharging);
     }
 

@@ -531,7 +531,9 @@ public partial class SettingsWindow : Window
                 ? await _monitorService.PollNowAsync()
                 : _monitorService.CurrentDevices;
 
-            HidReportBox.Text = await HidDiagnosticService.GenerateUniversalDiagnosticsAsync(devices);
+            HidReportBox.Text = await HidDiagnosticService.GenerateUniversalDiagnosticsAsync(
+                devices,
+                _monitorService.LastPollTrace);
             DiagStatusText.Text = "Tarama tamamlandı.";
         }
         catch (Exception ex)

@@ -164,6 +164,32 @@ public sealed class GamepadBatteryProvider : IBatteryProvider
                     if (DualSenseProductIds.Contains(device.ProductID))
                     {
                         var parsed = ParseDualSenseReport(span);
+                        if (!parsed.HasValue && read < 54 && buffer[0] == 0x01)
+                        {
+                            // DualSense over Bluetooth sends short 0x01 frames until Feature 0x05 calibration is read
+                            try
+                            {
+                                int featLen = Math.Max(41, device.GetMaxFeatureReportLength());
+                                var calib = new byte[featLen];
+                                calib[0] = 0x05;
+                                stream.GetFeature(calib);
+
+                                for (int attempt = 0; attempt < 2; attempt++)
+                                {
+                                    int nextRead = stream.Read(buffer, 0, buffer.Length);
+                                    if (nextRead <= 0)
+                                        break;
+                                    parsed = ParseDualSenseReport(buffer.AsSpan(0, nextRead));
+                                    if (parsed.HasValue)
+                                        break;
+                                }
+                            }
+                            catch
+                            {
+                                // Ignore if controller doesn't support Feature 0x05
+                            }
+                        }
+
                         if (parsed.HasValue)
                         {
                             results.Add(new DeviceBatteryInfo
@@ -174,7 +200,9 @@ public sealed class GamepadBatteryProvider : IBatteryProvider
                                 Connection = parsed.Value.IsBluetooth ? ConnectionKind.Bluetooth : ConnectionKind.UsbWired,
                                 BatteryPercent = parsed.Value.Percent,
                                 IsCharging = parsed.Value.IsCharging,
-                                IsConnected = true
+                                IsConnected = true,
+                                VendorId = SonyVendorId,
+                                ProductId = device.ProductID
                             });
                         }
                     }
@@ -191,7 +219,9 @@ public sealed class GamepadBatteryProvider : IBatteryProvider
                                 Connection = parsed.Value.IsBluetooth ? ConnectionKind.Bluetooth : ConnectionKind.UsbWired,
                                 BatteryPercent = parsed.Value.Percent,
                                 IsCharging = parsed.Value.IsCharging,
-                                IsConnected = true
+                                IsConnected = true,
+                                VendorId = SonyVendorId,
+                                ProductId = device.ProductID
                             });
                         }
                     }

@@ -486,7 +486,7 @@ public sealed class OpenSourcePeripheralsProvider : IHidAwareBatteryProvider
             byte raw = data[2];
             bool chg = (raw & 0x80) != 0 || state is 0x04 or 0x05;
             int pct = raw & 0x7F;
-            if (pct is >= 0 and <= 100)
+            if (pct is >= 0 and <= 100 && (pct >= 1 || chg))
                 return (pct, chg);
         }
 
@@ -588,8 +588,9 @@ public sealed class OpenSourcePeripheralsProvider : IHidAwareBatteryProvider
         {
             int raw = data[2];
             int pct = raw <= 5 ? raw * 20 : raw;
-            if (pct is >= 0 and <= 100)
-                return (pct, data[3] == 1);
+            bool chg = data[3] == 1;
+            if (pct is >= 0 and <= 100 && (pct >= 1 || chg))
+                return (pct, chg);
         }
 
         return null;
@@ -602,25 +603,8 @@ public sealed class OpenSourcePeripheralsProvider : IHidAwareBatteryProvider
 
         if (!isWired)
         {
-            if (data[3] != 0x1A || data[4] != 0x06 || data[8] > 100)
+            if (data[3] != 0x1A || data[4] != 0x06 || data[8] is < 1 or > 100)
                 return null;
-
-            // Reject exact echo of request packet [04, 00, 00, 1A, 06, 00...]
-            if (data[1] == 0x00 && data[2] == 0x00 && data[5] == 0x00 &&
-                data[6] == 0x00 && data[7] == 0x00 && data[8] == 0x00)
-            {
-                bool trailingAllZero = true;
-                for (int i = 9; i < 64; i++)
-                {
-                    if (data[i] != 0)
-                    {
-                        trailingAllZero = false;
-                        break;
-                    }
-                }
-                if (trailingAllZero)
-                    return null;
-            }
 
             return (data[8], false);
         }

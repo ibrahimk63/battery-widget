@@ -69,7 +69,11 @@ public static class AnonymousReportService
         IEnumerable<HidDeviceSnapshot> source = snapshots ?? EnumerateVendorHidSnapshots();
         IReadOnlyList<HidDeviceProfile> profiles = knownProfiles ?? RemoteProfileSyncService.LoadCachedOrEmbeddedDatabase().Profiles;
 
-        var detectedTokens = activeDevices
+        var validDetectedDevices = activeDevices
+            .Where(HasValidTelemetryReading)
+            .ToList();
+
+        var detectedTokens = validDetectedDevices
             .SelectMany(d => new[] { d.Id ?? string.Empty, d.Name ?? string.Empty })
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .ToList();
@@ -82,9 +86,9 @@ public static class AnonymousReportService
                 var firstName = g.First().ProductName;
                 if (IsNonBatterySystemDevice(g.Key.VendorId, g.Key.ProductId, firstName))
                     return false;
-                if (IsAlreadyDetected(g.Key.VendorId, g.Key.ProductId, firstName, activeDevices, detectedTokens))
+                if (IsAlreadyDetected(g.Key.VendorId, g.Key.ProductId, firstName, validDetectedDevices, detectedTokens))
                     return false;
-                if (IsCoveredBySiblingProfile(g.Key.VendorId, g.Key.ProductId, profiles, activeDevices, detectedTokens))
+                if (IsCoveredBySiblingProfile(g.Key.VendorId, g.Key.ProductId, profiles, validDetectedDevices, detectedTokens))
                     return false;
                 return true;
             })
@@ -239,6 +243,11 @@ public static class AnonymousReportService
         }
     }
 
+    public static bool HasValidTelemetryReading(DeviceBatteryInfo dev) =>
+        dev.BatteryPercent >= 1 ||
+        (dev.BatteryPercent == 0 && dev.IsCharging) ||
+        !string.IsNullOrEmpty(dev.DisplayLevelText);
+
     private static bool IsAlreadyDetected(
         int vid,
         int pid,
@@ -248,6 +257,9 @@ public static class AnonymousReportService
     {
         foreach (var dev in activeDevices)
         {
+            if (!HasValidTelemetryReading(dev))
+                continue;
+
             if (HidBusCoordinator.ExtractHardwarePairs(dev).Any(p => p.Vid == vid && p.Pid == pid))
                 return true;
         }

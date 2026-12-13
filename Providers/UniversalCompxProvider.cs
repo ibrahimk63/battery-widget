@@ -63,19 +63,48 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
 
             var seenDeviceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var device in devices)
+            foreach (var group in devices.GroupBy(d => (d.VendorID, d.ProductID)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var target = _cache.GetOrAdd(device.DevicePath, _ => InspectTarget(device));
-                if (target is null)
-                    continue;
-
-                string devKey = $"{device.VendorID:X4}:{device.ProductID:X4}";
+                string devKey = $"{group.Key.VendorID:X4}:{group.Key.ProductID:X4}";
                 if (seenDeviceIds.Contains(devKey))
                     continue;
 
-                var info = TryQueryDevice(device, target);
+                var groupDevices = group.ToList();
+                DeviceBatteryInfo? info = null;
+
+                foreach (var device in groupDevices)
+                {
+                    var target = _cache.GetOrAdd(device.DevicePath, _ => InspectTarget(device));
+                    if (target is null)
+                        continue;
+
+                    info = TryQueryDevice(device, target);
+                    if (info is not null)
+                        break;
+                }
+
+                if (info is null && groupDevices.Count >= 2)
+                {
+                    var req04 = new byte[17];
+                    req04[0] = 0x08;
+                    req04[1] = 0x04;
+                    req04[16] = 0x49;
+
+                    var req03 = new byte[17];
+                    req03[0] = 0x08;
+                    req03[1] = 0x03;
+                    req03[16] = 0x4A;
+
+                    var multiParsed =
+                        HidMultiCollectionHelper.TryQueryAcrossCollections(groupDevices, req04, 300, ParseCompxResponse) ??
+                        HidMultiCollectionHelper.TryQueryAcrossCollections(groupDevices, req03, 300, ParseCompxResponse);
+
+                    if (multiParsed.HasValue)
+                        info = BuildInfo(groupDevices[0], multiParsed.Value.Percent, multiParsed.Value.IsCharging);
+                }
+
                 if (info is not null)
                 {
                     seenDeviceIds.Add(devKey);
@@ -141,6 +170,15 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
                     if (TryWriteAndRead(stream, req17, target.InputLength) is { } parsed17)
                         return BuildInfo(device, parsed17.Percent, parsed17.IsCharging);
 
+                    var req03 = new byte[target.OutputLength];
+                    req03[0] = 0x08;
+                    req03[1] = 0x03;
+                    if (req03.Length > 16)
+                        req03[16] = 0x4A;
+
+                    if (TryWriteAndRead(stream, req03, target.InputLength) is { } parsed03)
+                        return BuildInfo(device, parsed03.Percent, parsed03.IsCharging);
+
                     if (target.OutputLength >= 64)
                     {
                         var req64 = new byte[target.OutputLength];
@@ -164,6 +202,16 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
 
                     if (TryWriteAndRead(stream, req00, target.InputLength) is { } parsed00)
                         return BuildInfo(device, parsed00.Percent, parsed00.IsCharging);
+
+                    var req00_03 = new byte[target.OutputLength];
+                    req00_03[0] = 0x00;
+                    req00_03[1] = 0x08;
+                    req00_03[2] = 0x03;
+                    if (req00_03.Length > 17)
+                        req00_03[17] = 0x4A;
+
+                    if (TryWriteAndRead(stream, req00_03, target.InputLength) is { } parsed00_03)
+                        return BuildInfo(device, parsed00_03.Percent, parsed00_03.IsCharging);
                 }
 
                 if (target.SupportsFeat08)
@@ -176,6 +224,15 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
 
                     if (TryFeatureQuery(stream, reqFeat, 0x08) is { } parsedFeat)
                         return BuildInfo(device, parsedFeat.Percent, parsedFeat.IsCharging);
+
+                    var reqFeat03 = new byte[target.FeatureLength];
+                    reqFeat03[0] = 0x08;
+                    reqFeat03[1] = 0x03;
+                    if (reqFeat03.Length > 16)
+                        reqFeat03[16] = 0x4A;
+
+                    if (TryFeatureQuery(stream, reqFeat03, 0x08) is { } parsedFeat03)
+                        return BuildInfo(device, parsedFeat03.Percent, parsedFeat03.IsCharging);
                 }
 
                 if (target.SupportsFeat00)
@@ -249,7 +306,7 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
     /// </summary>
     public static (int Percent, bool IsCharging)? ParseCompxResponse(ReadOnlySpan<byte> data)
     {
-        if (data.Length >= 8 && data[0] == 0x08 && (data[1] == 0x04 || data[1] == 0x72))
+        if (data.Length >= 8 && data[0] == 0x08 && (data[1] == 0x04 || data[1] == 0x03 || data[1] == 0x72))
         {
             int pct = data[6];
             if (pct is >= 1 and <= 100)
@@ -263,7 +320,7 @@ public sealed class UniversalCompxProvider : IHidAwareBatteryProvider
             }
         }
 
-        if (data.Length >= 9 && data[0] == 0x00 && data[1] == 0x08 && (data[2] == 0x04 || data[2] == 0x72))
+        if (data.Length >= 9 && data[0] == 0x00 && data[1] == 0x08 && (data[2] == 0x04 || data[2] == 0x03 || data[2] == 0x72))
         {
             int pct = data[7];
             if (pct is >= 1 and <= 100)

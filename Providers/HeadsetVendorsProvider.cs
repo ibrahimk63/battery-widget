@@ -254,7 +254,7 @@ public sealed class HeadsetVendorsProvider : IHidAwareBatteryProvider
         byte raw = data[4];
         bool isCharging = (raw >> 7) == 1;
         int percent = raw & 0x7F;
-        if (percent is < 0 or > 100)
+        if (percent is < 0 or > 100 || (percent == 0 && !isCharging))
             return null;
 
         return (percent, isCharging);
@@ -270,15 +270,17 @@ public sealed class HeadsetVendorsProvider : IHidAwareBatteryProvider
         if (data.Length >= 4 && data[0] == 0x55 && data[1] == 0x65)
         {
             int pct = data[2];
-            if (pct is >= 0 and <= 100)
-                return (pct, data[3] == 2);
+            bool isCharging = data[3] == 2;
+            if (pct is >= 0 and <= 100 && (pct >= 1 || isCharging))
+                return (pct, isCharging);
         }
 
         if (data.Length >= 3 && data[0] == 0x65)
         {
             int pct = data[1];
-            if (pct is >= 0 and <= 100)
-                return (pct, data[2] == 2);
+            bool isCharging = data[2] == 2;
+            if (pct is >= 0 and <= 100 && (pct >= 1 || isCharging))
+                return (pct, isCharging);
         }
 
         return null;
@@ -314,12 +316,16 @@ public sealed class HeadsetVendorsProvider : IHidAwareBatteryProvider
             int raw = data[2];
             int pct = raw <= 4 ? raw * 25 : Math.Clamp(raw, 0, 100);
             bool chg = data[3] == 1 || data[3] == 3;
+            if (pct == 0 && !chg)
+                return null;
             return (pct, chg);
         }
 
         if (data[0] == 0xB0 && data[2] is >= 0 and <= 100)
         {
             bool chg = data.Length > 3 && data[3] != 0;
+            if (data[2] == 0 && !chg)
+                return null;
             return (data[2], chg);
         }
 

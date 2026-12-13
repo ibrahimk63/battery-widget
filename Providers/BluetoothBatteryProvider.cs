@@ -59,7 +59,8 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
 
         foreach (var (containerId, battery, fallbackName) in pnpReadings)
         {
-            if (string.IsNullOrWhiteSpace(containerId) || battery > 100)
+            // Skip battery == 0 so stale/uninitialized Windows PnP caches never block BLE GATT 0x180F fallback
+            if (string.IsNullOrWhiteSpace(containerId) || battery is < 1 or > 100)
                 continue;
 
             // Only include devices that are actually connected right now
@@ -83,7 +84,8 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
                 Connection = ConnectionKind.Bluetooth,
                 BatteryPercent = battery,
                 IsCharging = false,
-                IsConnected = true
+                IsConnected = true,
+                ContainerId = containerId
             });
         }
 
@@ -165,7 +167,8 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
         return clean;
     }
 
-    private static readonly string[] BluetoothPnPEnumerators = ["BTHENUM", "BTHLE", "BTHLEDEVICE"];
+    private static readonly string[] BluetoothPnPEnumerators = ["BTHENUM", "BTHLE", "BTHLEDEVICE", "HID"];
+    private static readonly string[] BluetoothRadioEnumerators = ["BTHENUM", "BTHLE", "BTHLEDEVICE", "BTHUSB"];
 
     private static bool HasBluetoothHardware()
     {
@@ -189,7 +192,7 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
             // Fall through to PnP enumerator check if bthprops.cpl is unavailable
         }
 
-        foreach (var enumerator in BluetoothPnPEnumerators)
+        foreach (var enumerator in BluetoothRadioEnumerators)
         {
             IntPtr devInfoSet = SetupDiGetClassDevsW(IntPtr.Zero, enumerator, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
             if (devInfoSet == IntPtr.Zero || devInfoSet == new IntPtr(-1))
@@ -313,7 +316,8 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
                 Connection = ConnectionKind.Bluetooth,
                 BatteryPercent = percent.Value,
                 IsCharging = false,
-                IsConnected = true
+                IsConnected = true,
+                ContainerId = target.ContainerId
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -341,23 +345,33 @@ public sealed class BluetoothBatteryProvider : IBatteryProvider
             return null;
         }
 
+        int? fallbackZero = null;
         try
         {
-            var batteryService = servicesResult.Services[0];
-            var charsResult = await batteryService.GetCharacteristicsForUuidAsync(
-                GattCharacteristicUuids.BatteryLevel, cacheMode).AsTask(ct);
-
-            if (charsResult.Status != GattCommunicationStatus.Success || charsResult.Characteristics.Count == 0)
-                return null;
-
-            var readResult = await charsResult.Characteristics[0].ReadValueAsync(cacheMode).AsTask(ct);
-            if (readResult.Status == GattCommunicationStatus.Success && readResult.Value.Length > 0)
+            foreach (var batteryService in servicesResult.Services)
             {
-                using var reader = DataReader.FromBuffer(readResult.Value);
-                return Math.Clamp((int)reader.ReadByte(), 0, 100);
+                ct.ThrowIfCancellationRequested();
+                var charsResult = await batteryService.GetCharacteristicsForUuidAsync(
+                    GattCharacteristicUuids.BatteryLevel, cacheMode).AsTask(ct);
+
+                if (charsResult.Status != GattCommunicationStatus.Success || charsResult.Characteristics.Count == 0)
+                    continue;
+
+                foreach (var ch in charsResult.Characteristics)
+                {
+                    var readResult = await ch.ReadValueAsync(cacheMode).AsTask(ct);
+                    if (readResult.Status == GattCommunicationStatus.Success && readResult.Value.Length > 0)
+                    {
+                        using var reader = DataReader.FromBuffer(readResult.Value);
+                        int val = Math.Clamp((int)reader.ReadByte(), 0, 100);
+                        if (val >= 1)
+                            return val;
+                        fallbackZero ??= 0;
+                    }
+                }
             }
 
-            return null;
+            return fallbackZero;
         }
         finally
         {

@@ -57,6 +57,7 @@ public partial class App : System.Windows.Application
             new UniversalCompxProvider(),
             new UniversalHidFingerprintProvider(),
             new GenericHidBatteryProvider(),
+            new WindowsPeripheralBatteryProvider(),
             new GamepadBatteryProvider(),
             new BluetoothBatteryProvider()
         };

@@ -240,14 +240,15 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
             }
         }
 
-        // 2) Remote synced or embedded baseline profiles-db.json
+        // 2) Remote synced or embedded baseline profiles-db.json (exact PID profiles before wildcards)
         if (remoteDb is not null)
         {
-            foreach (var profile in remoteDb.Profiles)
+            foreach (var profile in remoteDb.Profiles.OrderByDescending(p => p.ProductIdsHex.Count > 0))
                 AddProfileIfNew(profile);
         }
 
-        // 3) Remaining app-local directories
+        // 3) Remaining app-local directories (exact PID profiles before wildcards)
+        var localExtras = new List<HidDeviceProfile>();
         for (int i = 1; i < _profilesDirectories.Length; i++)
         {
             string dir = _profilesDirectories[i];
@@ -258,7 +259,9 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
             {
                 try
                 {
-                    AddProfileIfNew(JsonSerializer.Deserialize<HidDeviceProfile>(File.ReadAllText(file), JsonOptions));
+                    var loaded = JsonSerializer.Deserialize<HidDeviceProfile>(File.ReadAllText(file), JsonOptions);
+                    if (loaded is not null)
+                        localExtras.Add(loaded);
                 }
                 catch
                 {
@@ -266,6 +269,8 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
                 }
             }
         }
+        foreach (var profile in localExtras.OrderByDescending(p => p.ProductIdsHex.Count > 0))
+            AddProfileIfNew(profile);
 
         lock (_profileCacheLock)
         {
@@ -337,15 +342,30 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
             var allHidDevices = availableHidDevices.Where(d => d.VendorID > 0).ToList();
             PrunePassiveListeners(allHidDevices);
 
+            var resolvedPairs = new HashSet<(int Vid, int Pid)>();
+
             foreach (var profile in profiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                bool isWildcard = profile.ParseProductIds().Count == 0;
+                var candidateHidDevices = isWildcard && resolvedPairs.Count > 0
+                    ? allHidDevices.Where(d => !resolvedPairs.Contains((d.VendorID, d.ProductID))).ToList()
+                    : allHidDevices;
+
                 var info = profile.ReadPassiveInput
-                    ? PollPassiveProfile(profile, allHidDevices, cancellationToken)
-                    : PollActiveProfile(profile, allHidDevices);
+                    ? PollPassiveProfile(profile, candidateHidDevices, cancellationToken)
+                    : PollActiveProfile(profile, candidateHidDevices);
 
                 if (info is not null)
+                {
                     results.Add(info);
+                    if (info.IsConnected && info.BatteryPercent >= 1)
+                    {
+                        foreach (var pair in HidBusCoordinator.ExtractHardwarePairs(info))
+                            resolvedPairs.Add(pair);
+                    }
+                }
             }
 
             return results;
@@ -598,6 +618,9 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
                 // Try next HID collection
             }
         }
+
+        if (!profile.MultiCollectionRead && !profile.UseFeatureReport && devices.Count > 1 && query is { Length: > 0 })
+            return PollActiveMultiCollection(profile, vid, wiredPids, devices, query, wakeup, readTimeout);
 
         return null;
     }
@@ -1027,6 +1050,9 @@ public sealed class JsonHidProfileProvider : IHidAwareBatteryProvider, IDisposab
                     ? chgVal == profile.ChargingEqualsValue.Value
                     : (chgVal & profile.ChargingMask) != 0;
         }
+
+        if (percent == 0 && !isCharging && !profile.LinkStatusByteIndex.HasValue && !profile.ReadPassiveInput)
+            return null;
 
         return new ParsedProfileFrame(percent, isCharging, isOnline);
     }

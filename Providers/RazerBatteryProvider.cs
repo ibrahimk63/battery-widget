@@ -113,6 +113,9 @@ public sealed class RazerBatteryProvider : IHidAwareBatteryProvider
                 if (chgResp is { Length: >= 10 })
                     isCharging = chgResp[9] != 0;
 
+                if (pct.Value == 0 && !isCharging)
+                    return null;
+
                 string name = TryGetProductName(device) ?? $"Razer ({device.ProductID:X4})";
                 return new DeviceBatteryInfo
                 {

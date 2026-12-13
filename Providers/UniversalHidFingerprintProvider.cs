@@ -15,6 +15,8 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
     private const uint UsageBatteryStrength = 0x00060020;
     private const uint UsageAbsoluteSoc = 0x00850065;
     private const uint UsageRemainingCapacity = 0x00850066;
+    private const uint UsageCharging = 0x00850044;
+    private const uint UsageAcPresent = 0x008500D0;
 
     private enum FingerprintKind
     {
@@ -28,11 +30,12 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
         byte ReportId,
         int InputLength,
         int OutputLength,
-        int ByteOffset,
-        int BitShift,
-        int BitMask,
+        int BitOffsetInPayload,
+        int BitCount,
         int LogicalMin,
-        int LogicalMax);
+        int LogicalMax,
+        int? ChargingBitOffsetInPayload,
+        int ChargingBitCount);
 
     private readonly ConcurrentDictionary<string, CachedFingerprint> _cache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -96,49 +99,59 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
             int inLen = device.GetMaxInputReportLength();
             int outLen = device.GetMaxOutputReportLength();
             if (inLen < 2)
-                return new CachedFingerprint(FingerprintKind.None, 0, 0, 0, 0, 0, 0, 0, 100);
+                return new CachedFingerprint(FingerprintKind.None, 0, 0, 0, 0, 0, 0, 100, null, 0);
 
             var desc = device.GetReportDescriptor();
 
             // Strategy A: Rapoo / 8K receiver & mouse telemetry (Input Report ID 0x07, length >= 19)
             if (inLen >= 19 && desc.InputReports.Any(r => r.ReportID == 0x07 && r.Length >= 19))
             {
-                return new CachedFingerprint(FingerprintKind.Rapoo8KInput07, 0x07, inLen, outLen, 8, 0, 0xFF, 0, 100);
+                return new CachedFingerprint(FingerprintKind.Rapoo8KInput07, 0x07, inLen, outLen, 56, 8, 0, 100, null, 0);
             }
 
             // Strategy B: Standard HID Battery usage inside an Input Report
             foreach (var report in desc.InputReports)
             {
+                int totalBitsBefore = 0;
+                int? chargingBitOffset = null;
+                int chargingBitCount = 0;
+
+                foreach (var item in report.DataItems)
+                {
+                    var usages = item.Usages.GetAllValues().ToList();
+                    if (chargingBitOffset is null &&
+                        item.ElementBits is >= 1 and <= 8 &&
+                        usages.Any(u => u == UsageCharging || u == UsageAcPresent))
+                    {
+                        chargingBitOffset = totalBitsBefore;
+                        chargingBitCount = item.ElementBits;
+                    }
+                    totalBitsBefore += item.TotalBits;
+                }
+
+                totalBitsBefore = 0;
                 foreach (var item in report.DataItems)
                 {
                     bool matches = item.Usages.GetAllValues().Any(u =>
                         u == UsageBatteryStrength || u == UsageAbsoluteSoc || u == UsageRemainingCapacity);
 
-                    if (!matches || item.ElementCount < 1 || item.ElementBits is < 1 or > 16)
-                        continue;
-
-                    int totalBitsBefore = 0;
-                    foreach (var prev in report.DataItems)
+                    int span = item.LogicalMaximum - item.LogicalMinimum;
+                    if (matches && item.ElementCount >= 1 && item.ElementBits is >= 2 and <= 16 && span >= 3)
                     {
-                        if (ReferenceEquals(prev, item))
-                            break;
-                        totalBitsBefore += prev.TotalBits;
+                        return new CachedFingerprint(
+                            FingerprintKind.StandardInputBattery,
+                            report.ReportID,
+                            Math.Max(report.Length, inLen),
+                            outLen,
+                            totalBitsBefore,
+                            item.ElementBits,
+                            item.LogicalMinimum,
+                            item.LogicalMaximum,
+                            chargingBitOffset,
+                            chargingBitCount);
                     }
 
-                    int byteOffset = 1 + (totalBitsBefore / 8);
-                    int bitShift = totalBitsBefore % 8;
-                    int bitMask = (1 << Math.Min(item.ElementBits, 8)) - 1;
-
-                    return new CachedFingerprint(
-                        FingerprintKind.StandardInputBattery,
-                        report.ReportID,
-                        Math.Max(report.Length, inLen),
-                        outLen,
-                        byteOffset,
-                        bitShift,
-                        bitMask,
-                        item.LogicalMinimum,
-                        item.LogicalMaximum > item.LogicalMinimum ? item.LogicalMaximum : 100);
+                    totalBitsBefore += item.TotalBits;
                 }
             }
         }
@@ -147,7 +160,7 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
             // Ignore unreadable descriptors
         }
 
-        return new CachedFingerprint(FingerprintKind.None, 0, 0, 0, 0, 0, 0, 0, 100);
+        return new CachedFingerprint(FingerprintKind.None, 0, 0, 0, 0, 0, 0, 100, null, 0);
     }
 
     private static DeviceBatteryInfo? PollRapoo8K(HidDevice device, CachedFingerprint fp)
@@ -209,19 +222,41 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
                 for (int i = 0; i < 2; i++)
                 {
                     int read = stream.Read(buf, 0, buf.Length);
-                    if (read <= fp.ByteOffset)
+                    if (read <= 1)
                         continue;
 
-                    if (fp.ReportId != 0 && buf[0] != fp.ReportId)
+                    var spanBuf = buf.AsSpan(0, read);
+                    if (fp.ReportId != 0 && spanBuf[0] != fp.ReportId)
                         continue;
 
-                    int raw = (buf[fp.ByteOffset] >> fp.BitShift) & fp.BitMask;
+                    if (HidDescriptorHelpers.IsPayloadAllZero(spanBuf))
+                        continue;
+
+                    int? rawOpt = HidDescriptorHelpers.ReadUnsignedBits(spanBuf, fp.BitOffsetInPayload, fp.BitCount);
+                    if (!rawOpt.HasValue)
+                        continue;
+
+                    bool isCharging = false;
+                    if (fp.ChargingBitOffsetInPayload.HasValue)
+                    {
+                        int? chgRaw = HidDescriptorHelpers.ReadUnsignedBits(
+                            spanBuf, fp.ChargingBitOffsetInPayload.Value, fp.ChargingBitCount);
+                        isCharging = chgRaw is > 0;
+                    }
+
+                    int raw = rawOpt.Value;
+                    if (raw < fp.LogicalMin)
+                        continue;
+
                     int span = Math.Max(1, fp.LogicalMax - fp.LogicalMin);
                     int pct = Math.Clamp((int)Math.Round((raw - fp.LogicalMin) * 100.0 / span), 0, 100);
+                    if (pct == 0 && !isCharging)
+                        continue;
 
                     string name = TryGetProductName(device) ?? $"HID Cihazı ({device.VendorID:X4}:{device.ProductID:X4})";
                     if (name.Contains("ACPI", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Internal Battery", StringComparison.OrdinalIgnoreCase))
+                        name.Contains("Internal Battery", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("System Battery", StringComparison.OrdinalIgnoreCase))
                         return null;
 
                     return new DeviceBatteryInfo
@@ -231,7 +266,7 @@ public sealed class UniversalHidFingerprintProvider : IHidAwareBatteryProvider
                         Category = BluetoothBatteryProvider.GuessCategory(name),
                         Connection = ConnectionKind.Wireless24Ghz,
                         BatteryPercent = pct,
-                        IsCharging = false,
+                        IsCharging = isCharging,
                         IsConnected = true,
                         VendorId = device.VendorID,
                         ProductId = device.ProductID
