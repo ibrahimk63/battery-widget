@@ -301,6 +301,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           OUT_FILE: ${{ runner.temp }}/resolve-result.json
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         with:
           script: |
             const fs = require('fs');
@@ -319,21 +320,27 @@ jobs:
               // Label already exists
             }
 
-            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+            const existingIssues = await github.paginate(github.rest.issues.listForRepo, {
               owner,
               repo,
-              state: 'open',
+              state: 'all',
               labels: 'unknown-device',
               per_page: 100
             });
 
+            const newlyCreatedIssues = [];
+
             for (const item of result.unresolved) {
               const marker = `(${item.vid}:${item.pid})`;
-              const existing = openIssues.find((iss) =>
+              const existing = existingIssues.find((iss) =>
                 iss.title.toLowerCase().includes(marker.toLowerCase())
               );
 
               if (existing) {
+                if (existing.state === 'closed') {
+                  continue;
+                }
+
                 const countMatch = existing.body?.match(/Bildirim Sayısı:\*\*\s*(\d+)/i);
                 const nextCount = countMatch ? Number(countMatch[1]) + 1 : 2;
                 const updatedBody = (existing.body || '').includes('Bildirim Sayısı:**')
@@ -389,11 +396,37 @@ jobs:
                 '> Bilinen güvenli bir protokol ailesine ait olmadığı veya yeterli açık kaynak kanıtı bulunamadığı için otomatik eklenmedi.'
               ].join('\n');
 
-              await github.rest.issues.create({
+              const created = await github.rest.issues.create({
                 owner,
                 repo,
                 title: `[Unknown Device] ${item.productName} ${marker}`,
                 body,
                 labels: ['unknown-device']
+              });
+
+              newlyCreatedIssues.push({
+                name: item.productName,
+                vid: item.vid,
+                pid: item.pid,
+                url: created.data.html_url
+              });
+            }
+
+            const discordUrl = (process.env.DISCORD_WEBHOOK_URL || '').trim();
+            if (newlyCreatedIssues.length > 0 && discordUrl) {
+              const lines = newlyCreatedIssues.map((i) => `• **${i.name}** (\`${i.vid}:${i.pid}\`) → [Issue'yu Aç](${i.url})`);
+              await fetch(discordUrl, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  embeds: [
+                    {
+                      title: 'BatteryWidget — Yeni Desteklenmeyen Cihaz Keşfedildi',
+                      color: 14251782,
+                      description: lines.join('\n') + '\n\nİlk kez görüldü ve GitHub Issue açıldı.',
+                      timestamp: new Date().toISOString()
+                    }
+                  ]
+                })
               });
             }

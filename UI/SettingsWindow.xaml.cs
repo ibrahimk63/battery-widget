@@ -580,7 +580,7 @@ public partial class SettingsWindow : Window
 
     private void PreviewAnonymousReport_Click(object sender, RoutedEventArgs e)
     {
-        var payload = AnonymousReportService.BuildPayload(_monitorService.CurrentDevices);
+        var payload = AnonymousReportService.BuildPayload(_monitorService.AllDetectedDevices);
         HidReportBox.Text = AnonymousReportService.SerializePayloadPretty(payload);
         DiagStatusText.Text = $"Önizleme hazır: {payload.UnknownHidCandidates.Count} tanınmayan USB HID adayı bulundu.";
     }
@@ -591,7 +591,7 @@ public partial class SettingsWindow : Window
         DiagStatusText.Text = "Anonim donanım özeti hazırlanıyor...";
         try
         {
-            var payload = AnonymousReportService.BuildPayload(_monitorService.CurrentDevices);
+            var payload = AnonymousReportService.BuildPayload(_monitorService.AllDetectedDevices);
             string jsonPreview = AnonymousReportService.SerializePayloadPretty(payload);
             HidReportBox.Text = jsonPreview;
 
@@ -612,6 +612,7 @@ public partial class SettingsWindow : Window
             var (sent, message) = await AnonymousReportService.SendReportAsync(payload, endpoint);
             if (sent)
             {
+                AnonymousReportService.RecordReportedCandidates(_settings, payload.UnknownHidCandidates);
                 _settings.LastReportedSignature = AnonymousReportService.ComputeSignature(payload);
                 _settings.LastReportSentUtc = DateTimeOffset.UtcNow;
                 _settings.Save();

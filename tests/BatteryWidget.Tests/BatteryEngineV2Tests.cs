@@ -351,4 +351,47 @@ public class BatteryEngineV2Tests
         Assert.Equal("0x1111", payload.UnknownHidCandidates[0].Vid);
         Assert.Equal("0x2222", payload.UnknownHidCandidates[0].Pid);
     }
+
+    [Fact]
+    public void AnonymousReport_FilterAndRecordReportedCandidates_DeduplicatesPerDeviceAcrossRestarts()
+    {
+        var payload = new AnonymousReportPayload(
+            AppVersion: "1.4.4",
+            OsPlatform: "Windows",
+            DetectedDeviceCount: 1,
+            DetectedCategories: ["Mouse"],
+            UnknownHidCandidates:
+            [
+                new UnknownHidCandidate("0x1111", "0x2222", "Already Sent Mouse", 64, 64, 0),
+                new UnknownHidCandidate("0x3333", "0x4444", "Brand New Headset", 64, 64, 0)
+            ]);
+
+        var settings = new AppSettings
+        {
+            ReportedDeviceIds = ["0x1111:0x2222"]
+        };
+
+        // Case-insensitive match must filter out 0x1111:0x2222 and keep only 0x3333:0x4444
+        var filtered = AnonymousReportService.FilterUnreportedCandidates(
+            payload with
+            {
+                UnknownHidCandidates =
+                [
+                    new UnknownHidCandidate("0x1111", "0x2222", "Already Sent Mouse", 64, 64, 0),
+                    new UnknownHidCandidate("0x3333", "0x4444", "Brand New Headset", 64, 64, 0)
+                ]
+            },
+            ["1111:2222"]);
+
+        Assert.Single(filtered.UnknownHidCandidates);
+        Assert.Equal("0x3333", filtered.UnknownHidCandidates[0].Vid);
+        Assert.Equal("0x4444", filtered.UnknownHidCandidates[0].Pid);
+
+        AnonymousReportService.RecordReportedCandidates(settings, filtered.UnknownHidCandidates);
+        AnonymousReportService.RecordReportedCandidates(settings, filtered.UnknownHidCandidates);
+
+        Assert.Equal(2, settings.ReportedDeviceIds.Count);
+        Assert.Contains("0x1111:0x2222", settings.ReportedDeviceIds);
+        Assert.Contains("0x3333:0x4444", settings.ReportedDeviceIds);
+    }
 }

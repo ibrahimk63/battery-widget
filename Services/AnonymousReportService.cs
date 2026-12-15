@@ -209,6 +209,60 @@ public static class AnonymousReportService
         }
     }
 
+    public static string NormalizeCandidateKey(string? vid, string? pid)
+    {
+        string cleanVid = (vid ?? string.Empty).Trim().Replace("0x", "", StringComparison.OrdinalIgnoreCase);
+        string cleanPid = (pid ?? string.Empty).Trim().Replace("0x", "", StringComparison.OrdinalIgnoreCase);
+
+        if (int.TryParse(cleanVid, System.Globalization.NumberStyles.HexNumber, null, out int v) &&
+            int.TryParse(cleanPid, System.Globalization.NumberStyles.HexNumber, null, out int p))
+        {
+            return $"0x{v:X4}:0x{p:X4}";
+        }
+
+        return $"{(vid ?? string.Empty).Trim().ToUpperInvariant()}:{(pid ?? string.Empty).Trim().ToUpperInvariant()}";
+    }
+
+    public static AnonymousReportPayload FilterUnreportedCandidates(
+        AnonymousReportPayload payload,
+        IReadOnlyCollection<string>? reportedDeviceIds)
+    {
+        if (reportedDeviceIds is null || reportedDeviceIds.Count == 0 || payload.UnknownHidCandidates.Count == 0)
+            return payload;
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in reportedDeviceIds)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+
+            int colon = raw.IndexOf(':');
+            if (colon > 0)
+                known.Add(NormalizeCandidateKey(raw[..colon], raw[(colon + 1)..]));
+            else
+                known.Add(raw.Trim());
+        }
+
+        var unreported = payload.UnknownHidCandidates
+            .Where(c => !known.Contains(NormalizeCandidateKey(c.Vid, c.Pid)))
+            .ToList();
+
+        return payload with { UnknownHidCandidates = unreported };
+    }
+
+    public static void RecordReportedCandidates(AppSettings settings, IEnumerable<UnknownHidCandidate> candidates)
+    {
+        settings.ReportedDeviceIds ??= [];
+        var existing = new HashSet<string>(settings.ReportedDeviceIds, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var c in candidates)
+        {
+            string key = NormalizeCandidateKey(c.Vid, c.Pid);
+            if (existing.Add(key))
+                settings.ReportedDeviceIds.Add(key);
+        }
+    }
+
     public static async Task TryAutoReportIfConsentedAsync(
         AppSettings settings,
         IReadOnlyList<DeviceBatteryInfo> activeDevices,
@@ -221,11 +275,12 @@ public static class AnonymousReportService
         if (string.IsNullOrWhiteSpace(endpoint))
             return;
 
-        var payload = BuildPayload(activeDevices);
-        if (payload.UnknownHidCandidates.Count == 0)
+        var rawPayload = BuildPayload(activeDevices);
+        var filteredPayload = FilterUnreportedCandidates(rawPayload, settings.ReportedDeviceIds);
+        if (filteredPayload.UnknownHidCandidates.Count == 0)
             return;
 
-        string signature = ComputeSignature(payload);
+        string signature = ComputeSignature(filteredPayload);
         bool recentlyReportedSame =
             string.Equals(signature, settings.LastReportedSignature, StringComparison.OrdinalIgnoreCase) &&
             settings.LastReportSentUtc is not null &&
@@ -234,9 +289,10 @@ public static class AnonymousReportService
         if (recentlyReportedSame)
             return;
 
-        var (sent, _) = await SendReportAsync(payload, endpoint, ct);
+        var (sent, _) = await SendReportAsync(filteredPayload, endpoint, ct);
         if (sent)
         {
+            RecordReportedCandidates(settings, filteredPayload.UnknownHidCandidates);
             settings.LastReportedSignature = signature;
             settings.LastReportSentUtc = DateTimeOffset.UtcNow;
             settings.Save();

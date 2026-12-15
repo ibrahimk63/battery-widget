@@ -17,7 +17,7 @@ import {
 import { parseLibratbagDeviceIni, searchOpenSourceEvidence } from "./oss_research.mjs";
 import { extractProtocolWithAi, validateExtractedProfile } from "./ai_research.mjs";
 import { buildPrBodyMarkdown, mergeProposalIntoDb } from "./pr_proposal_helper.mjs";
-import telemetryWorker from "../telemetry-worker/worker.js";
+import telemetryWorker, { resetWorkerCachesForTest } from "../telemetry-worker/worker.js";
 
 const sampleDb = {
   schemaVersion: 1,
@@ -730,13 +730,45 @@ test("extractProtocolWithAi includes HID collections fingerprint in AI prompt", 
   assert.match(capturedPrompt, /UsagePage=0xFF02 Usage=0x0002 In=17 Out=17 Feat=0 InIDs=\[8\] OutIDs=\[8\]/);
 });
 
-test("telemetry worker supports both legacy v1.3.x payloads and v1.4.0 collections payloads", async () => {
+test("telemetry worker globally deduplicates known/closed/recent devices and never posts raw reports to Discord", async () => {
   const originalFetch = globalThis.fetch;
-  const outboundCalls = [];
+  const dispatchCalls = [];
+  const discordCalls = [];
+  resetWorkerCachesForTest();
 
   globalThis.fetch = async (url, init) => {
-    outboundCalls.push({ url: String(url), body: JSON.parse(init.body) });
-    return { ok: true, status: 200 };
+    const u = String(url);
+    if (u.includes("raw.githubusercontent.com") && u.includes("profiles-db.json")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          profiles: [
+            { vendorIdHex: "0x373E", productIdsHex: ["0x0047"] },
+            { vendorIdHex: "0x3710", productIdsHex: [] }
+          ]
+        })
+      };
+    }
+    if (u.includes("api.github.com/repos/") && u.includes("/issues")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { title: "[Unknown Device] Old Open Mouse (0xAAAA:0x1111)", state: "open" },
+          { title: "[Unknown Device] Wired Rejected Mouse (0xBBBB:0x2222)", state: "closed" }
+        ]
+      };
+    }
+    if (u.includes("discord.com/api/webhooks")) {
+      discordCalls.push({ url: u, body: JSON.parse(init.body) });
+      return { ok: true, status: 200 };
+    }
+    if (u.includes("/dispatches")) {
+      dispatchCalls.push({ url: u, body: JSON.parse(init.body) });
+      return { ok: true, status: 204 };
+    }
+    return { ok: false, status: 404 };
   };
 
   try {
@@ -746,7 +778,7 @@ test("telemetry worker supports both legacy v1.3.x payloads and v1.4.0 collectio
       GITHUB_REPO: "ibrahimk63/battery-widget"
     };
 
-    // 1. Legacy v1.3.2 payload (no collections)
+    // 1. Legacy v1.3.2 payload for brand-new device (0x9999:0x1111)
     const legacyReq = new Request("https://worker.test/", {
       method: "POST",
       body: JSON.stringify({
@@ -761,17 +793,37 @@ test("telemetry worker supports both legacy v1.3.x payloads and v1.4.0 collectio
     assert.equal(legacyResp.status, 200);
     const legacyJson = await legacyResp.json();
     assert.equal(legacyJson.githubDispatched, true);
-    assert.equal(outboundCalls[1].body.client_payload.candidates[0].collections, undefined);
+    assert.equal(discordCalls.length, 0);
+    assert.equal(dispatchCalls.length, 1);
+    assert.equal(dispatchCalls[0].body.client_payload.candidates[0].collections, undefined);
 
-    outboundCalls.length = 0;
-
-    // 2. Modern v1.4.0 payload with Collections fingerprint
-    const v14Req = new Request("https://worker.test/", {
+    // 2. Repeating 0x9999:0x1111 immediately must be suppressed by in-isolate recentDispatched cache
+    const repeatResp = await telemetryWorker.fetch(new Request("https://worker.test/", {
       method: "POST",
       body: JSON.stringify({
-        AppVersion: "1.4.0",
-        DetectedDeviceCount: 0,
+        AppVersion: "1.3.2",
+        DetectedDeviceCount: 1,
         UnknownHidCandidates: [
+          { Vid: "0x9999", Pid: "0x1111", ProductName: "Legacy Mouse", MaxIn: 64, MaxOut: 64, MaxFeat: 0 }
+        ]
+      })
+    }), env);
+    const repeatJson = await repeatResp.json();
+    assert.equal(repeatJson.skipped, "all_known_or_already_tracked");
+    assert.equal(dispatchCalls.length, 1);
+
+    // 3. Mixed payload: noise + profiles-db exact + wildcard + open issue + closed issue + 1 brand-new v1.4.0 device
+    const mixedReq = new Request("https://worker.test/", {
+      method: "POST",
+      body: JSON.stringify({
+        AppVersion: "1.4.4",
+        DetectedDeviceCount: 2,
+        UnknownHidCandidates: [
+          { Vid: "0x048D", Pid: "0x5702", ProductName: "ITE Device", MaxIn: 0, MaxOut: 0, MaxFeat: 64 },
+          { Vid: "0x373E", Pid: "0x0047", ProductName: "Attack Shark R5 Ultra", MaxIn: 64, MaxOut: 64, MaxFeat: 0 },
+          { Vid: "0x3710", Pid: "0x9988", ProductName: "Pulsar Wildcard", MaxIn: 64, MaxOut: 64, MaxFeat: 0 },
+          { Vid: "0xAAAA", Pid: "0x1111", ProductName: "Old Open Mouse", MaxIn: 64, MaxOut: 64, MaxFeat: 0 },
+          { Vid: "0xBBBB", Pid: "0x2222", ProductName: "Wired Rejected Mouse", MaxIn: 64, MaxOut: 64, MaxFeat: 0 },
           {
             Vid: "0x320F",
             Pid: "0x5099",
@@ -795,12 +847,29 @@ test("telemetry worker supports both legacy v1.3.x payloads and v1.4.0 collectio
         ]
       })
     });
-    const v14Resp = await telemetryWorker.fetch(v14Req, env);
-    assert.equal(v14Resp.status, 200);
-    assert.match(outboundCalls[0].body.embeds[0].description, /\[FF1C:0092 I:64\/O:64\/F:0 ID:4\]/);
-    assert.equal(outboundCalls[1].body.client_payload.candidates[0].collections[0].usagePage, "0xFF1C");
-    assert.deepEqual(outboundCalls[1].body.client_payload.candidates[0].collections[0].outIds, [4]);
+    const mixedResp = await telemetryWorker.fetch(mixedReq, env);
+    assert.equal(mixedResp.status, 200);
+    const mixedJson = await mixedResp.json();
+    assert.equal(mixedJson.count, 1);
+    assert.equal(discordCalls.length, 0);
+    assert.equal(dispatchCalls.length, 2);
+    assert.equal(dispatchCalls[1].body.client_payload.candidates.length, 1);
+    assert.equal(dispatchCalls[1].body.client_payload.candidates[0].vid, "0x320F");
+    assert.equal(dispatchCalls[1].body.client_payload.candidates[0].collections[0].usagePage, "0xFF1C");
+    assert.deepEqual(dispatchCalls[1].body.client_payload.candidates[0].collections[0].outIds, [4]);
   } finally {
+    resetWorkerCachesForTest();
     globalThis.fetch = originalFetch;
   }
+});
+
+test("self-healing-profiles.yml checks state: all for closed issues and sends Discord notification only for newly created issues", () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const ymlPath = path.resolve(__dirname, "../../.github/workflows/self-healing-profiles.yml");
+  const yml = fs.readFileSync(ymlPath, "utf8");
+
+  assert.match(yml, /state:\s*'all'/);
+  assert.match(yml, /existing\.state === 'closed'/);
+  assert.match(yml, /newlyCreatedIssues\.push\(/);
+  assert.match(yml, /if \(newlyCreatedIssues\.length > 0 && discordUrl\)/);
 });

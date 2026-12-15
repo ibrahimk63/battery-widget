@@ -25,6 +25,7 @@ public partial class App : System.Windows.Application
     private UpdateCheckResult? _latestUpdate;
     private bool _isSettingsOpen;
     private int _updateApplying;
+    private readonly TaskCompletionSource _initialPollCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -74,6 +75,7 @@ public partial class App : System.Windows.Application
 
         _monitorService.DevicesUpdated += (_, devices) =>
         {
+            _initialPollCompleted.TrySetResult();
             Dispatcher.Invoke(() =>
             {
                 _widgetWindow.UpdateDevices(devices);
@@ -102,7 +104,7 @@ public partial class App : System.Windows.Application
                     _settings.Save();
 
                     if (consent.Accepted)
-                        _ = AnonymousReportService.TryAutoReportIfConsentedAsync(_settings, _monitorService.CurrentDevices);
+                        _ = AnonymousReportService.TryAutoReportIfConsentedAsync(_settings, _monitorService.AllDetectedDevices);
                 }
                 catch
                 {
@@ -124,9 +126,10 @@ public partial class App : System.Windows.Application
             if (_latestUpdate is { HasUpdate: true })
                 await TryBackgroundAutoUpdateAsync(_latestUpdate);
 
-            await Task.Delay(2500);
+            await Task.WhenAny(_initialPollCompleted.Task, Task.Delay(20000));
+            await Task.Delay(15000);
             if (_settings.EnableAnonymousReporting)
-                await AnonymousReportService.TryAutoReportIfConsentedAsync(_settings, _monitorService.CurrentDevices);
+                await AnonymousReportService.TryAutoReportIfConsentedAsync(_settings, _monitorService.AllDetectedDevices);
         }
         catch
         {

@@ -33,6 +33,7 @@ public sealed class AppSettings
     public bool EnableAnonymousReporting { get; set; } = false;
     public string? LastReportedSignature { get; set; }
     public DateTimeOffset? LastReportSentUtc { get; set; }
+    public List<string> ReportedDeviceIds { get; set; } = [];
 
     private static readonly string SettingsDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
